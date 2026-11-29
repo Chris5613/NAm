@@ -238,8 +238,9 @@ def _illustrative_month_cost(month, gpu_usage):
         value = decimal_nonnegative(kwh)
         return money(value * rate) if value is not None else None
     row = month if isinstance(month, dict) else {}
-    devices = dict(row.get("devices") or {})
-    devices.update(gpu_usage or {})
+    # Physical meter totals take precedence over overlapping GPU allocation IDs.
+    devices = dict(gpu_usage or {})
+    devices.update(row.get("devices") or {})
     return {
         "rateUsdPerKwh": float(rate),
         "totalUsd": estimate(row.get("totalKwh")),
