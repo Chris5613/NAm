@@ -1,17 +1,23 @@
-"""Explicit user attestation for one historical provider receipt.
+"""Explicit user attestations for historical provider receipts.
 
 User approved on 2026-11-15 that Salad's November 13, 2026 recorded
 $0.02737941 earned amount is correct. This is *user confirmation*, not
-independent Salad API verification. Only the preexisting immutable daily
-server receipt may be promoted, and only at the exact approved amount.
+independent Salad API verification. Only an exact matching preexisting immutable daily receipt may be
+promoted or corrected in the dated display.
 
-Do not use this metadata as a revenue source, alter historical provider
+Do not use this metadata as additional booked revenue, alter historical provider
 snapshots or reinterpret another day. In particular, it has no relationship
 to inactive Lulo accounting.
 """
 from decimal import Decimal, InvalidOperation
 
 ATTESTATIONS = {
+    ("2026-11-25", "Salad"): {
+        "approvedUsd": Decimal("1.60398599"),
+        "correctedUsd": Decimal("2.75668671"),
+        "approvedOn": "2026-11-29",
+        "evidence": "user-attested-dated-reconciliation",
+    },
     ("2026-11-13", "Salad"): {
         "approvedUsd": Decimal("0.02737941"),
         "approvedOn": "2026-11-15",
@@ -31,7 +37,7 @@ def user_confirmed_provider_day(day, provider, existing):
     if not value.is_finite() or value != item["approvedUsd"]:
         return None
     return {
-        "amountUsd": float(value),
+        "amountUsd": float(item.get("correctedUsd", value)),
         "provenance": item["evidence"],
         "approvedOn": item["approvedOn"],
     }
