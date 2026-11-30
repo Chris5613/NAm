@@ -310,6 +310,11 @@ export default function SideHustleDashboard() {
     (backendHardware?.devices || []).map(device => [String(device.id), device])
   );
 
+  const activeHardware = hardware.filter(device => {
+    const progress = backendHardwareRows.get(String(device.id))?.observedProgressPct;
+    return !(Number.isFinite(progress) && progress >= 100);
+  });
+
   // Use the same reconciled per-source monthly totals as Income History.
   // This includes Lulo earnings even when the quick dashboard cache lacks a Lulo row.
   // Match KPI, monthly chart, and Top Projects to the one backend ledger.
@@ -488,7 +493,7 @@ export default function SideHustleDashboard() {
 
 
         <div className="mt-3 grid grid-cols-1 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))]">
-          {[...hardware].sort((a, b) => {
+          {[...activeHardware].sort((a, b) => {
             const rank = device => {
               const result = backendHardwareRows.get(String(device.id));
               const remaining = Number(result?.observedRemainingUsd);
@@ -562,7 +567,7 @@ export default function SideHustleDashboard() {
               </div>
             </div>;
           })}
-          {!hardware.length && <p className="col-span-full rounded-xl border border-dashed border-[#2a343e] py-8 text-center text-xs text-[#778491]">No hardware tracked yet.</p>}
+          {!activeHardware.length && <p className="col-span-full rounded-xl border border-dashed border-[#2a343e] py-8 text-center text-xs text-[#778491]">{hardware.length ? "All hardware costs recovered." : "No hardware tracked yet."}</p>}
         </div>
       </section>
       <section className={panel + " min-h-[210px] min-w-0 overflow-hidden px-4 pb-3 pt-3.5"}>
