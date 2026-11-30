@@ -122,6 +122,11 @@ export default function HardwarePaybackPage() {
   const paybackRows = useMemo(() => new Map(
     (backendRecovery?.devices || []).map(row => [String(row.id), row])
   ), [backendRecovery]);
+  // Hide recovered cards only; retain the full register and rollups.
+  const activeDevices = devices.filter(device => {
+    const progress = paybackRows.get(String(device.id))?.observedProgressPct;
+    return !(Number.isFinite(progress) && progress >= 100);
+  });
   const totalEarned = backendRecovery?.sumObservedDeviceCreditsUsd ?? null;
   const left = backendRecovery?.sumObservedRemainingUsd ?? null;
   const totalCost = backendRecovery?.sumDeviceCashCostUsd ?? null;
@@ -166,7 +171,7 @@ export default function HardwarePaybackPage() {
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[["Hardware cash cost", totalCost], ["Backend-observed device credits", totalEarned], ["Observed remaining to recover", left]].map(([title, value], i) => <section key={title} className={`${panel} border-t-2 p-5 sm:p-6 ${i === 0 ? "border-t-sky-500" : i === 1 ? "border-t-emerald-400" : "border-t-indigo-400"}`}><p className="text-sm font-semibold text-[#c4d1de]">{title}</p><strong className={`mt-3 block text-4xl tabular-nums ${i === 1 ? "text-emerald-400" : ""}`}>{devices.length && value != null ? money(value) : "—"}</strong></section>)}</div>
     {backendRecoveryError && <p role="status" className="px-1 text-xs text-amber-300">{backendRecoveryError}. No local checkpoint amount is substituted.</p>}
     {sharedSources.length > 0 && <p role="note" className="px-1 text-xs leading-relaxed text-[#91a4b8]">Shared source{sharedSources.length === 1 ? "" : "s"} ({sharedSources.join(", ")}) appear{sharedSources.length === 1 ? "s" : ""} on multiple devices. The credit total above counts each device's payback separately, so it is not unique mining income. Use Passive Income for the unduplicated earnings total.</p>}
-    {devices.length > 0 && <section className={`${panel} p-5`}><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Your hardware</h2><span className="text-sm text-[#91a4b8]">{left != null && left <= 0 && backendRecovery?.complete ? "Recovered" : "Forecast paused until backend source history is reconciled"}</span></div><div className="mt-4 grid grid-cols-1 gap-3">{devices.map((d, index) => {
+    {activeDevices.length > 0 && <section className={`${panel} p-5`}><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Your hardware</h2><span className="text-sm text-[#91a4b8]">{left != null && left <= 0 && backendRecovery?.complete ? "Recovered" : "Forecast paused until backend source history is reconciled"}</span></div><div className="mt-4 grid grid-cols-1 gap-3">{activeDevices.map((d, index) => {
           const evidence = paybackRows.get(String(d.id));
           const observed = evidence?.observedCreditUsd ?? null;
           const remaining = evidence?.observedRemainingUsd ?? null;
@@ -207,6 +212,7 @@ export default function HardwarePaybackPage() {
             </div>
           </article>
         ); })}</div></section>}
+    {devices.length > 0 && !activeDevices.length && <p className={`${panel} p-6`}>All hardware costs recovered.</p>}
     {!devices.length && <p className={`${panel} p-6`}>Add your first device to track payback.</p>}
     {draft && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onMouseDown={e => { if (e.target === e.currentTarget) setDraft(null); }}><form onSubmit={save} role="dialog" aria-modal="true" aria-label={draft.id ? "Edit hardware" : "Add hardware"} className={`${panel} w-full max-w-2xl max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain space-y-4 p-5 sm:p-7 shadow-2xl`}><div className="flex items-center justify-between"><h2 className="text-xl font-semibold">{draft.id ? "Edit hardware" : "Add hardware"}</h2><button type="button" onClick={() => setDraft(null)} aria-label="Close" className="p-1 text-[#91a4b8]"><X className="h-5 w-5"/></button></div><label className="block text-sm">Name<input required value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="RTX 5070" className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/></label><div className="space-y-2"><span className="text-sm">Hardware photo</span><div className="flex items-center gap-3">
 <img src={hardwareImageFor(draft)} alt="Hardware photo preview" className="h-20 w-32 shrink-0 rounded-lg border border-[#3c5267] bg-[#111b25] object-contain p-1"/>
