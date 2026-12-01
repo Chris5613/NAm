@@ -1,3 +1,5 @@
+import RabidMiningCard from "@/components/RabidMiningCard";
+import { useRabidMining } from "@/hooks/useRabidMining";
 import BixberryCard from "@/components/BixberryCard";
 import { useRollerCoinExtension } from "../hooks/useRollerCoinExtension";
 import { useKryptexExtension } from "../hooks/useKryptexExtension";
@@ -1333,7 +1335,15 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       (name === "Kryptex" || Number(amount) !== 0))
     .map(([name, amount]) => ({ name, amount: Number(amount) || 0 }))
     .sort((a, b) => b.amount - a.amount);
-  const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);
+  const { rabidNebAddress, rabidPrlAddress } = getPrivateAccountingProfile();
+  const hasMining = Boolean(rabidNebAddress && rabidPrlAddress);
+  const mining = useRabidMining(rabidNebAddress, rabidPrlAddress, todayKey);
+  const miningUsd = mining.neb?.dailyUsd != null && mining.prl?.dailyUsd != null
+    ? mining.neb.dailyUsd + mining.prl.dailyUsd : null;
+  const bookedToday = todayProjectsDisplayTotal(backendEarnings, todayKey);
+  const visibleEarningsTotal = bookedToday == null || (hasMining && miningUsd == null)
+    ? null : bookedToday + (miningUsd ?? 0);
+  const activeCount = activeProgramCards.length + Number(hasMining);
   // Today's Honeygain amount is growth observed since the first extension
   // reading today, NOT the accumulated JumpTask wallet balance.
   const honeygainTodayUsd = honeygainObservedDailyUsd(backendEarnings, todayKey);
@@ -1342,6 +1352,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     : null;
   const todayBreakdownWithHoneygain = [
     ...todayBreakdown,
+    ...(hasMining && miningUsd != null ? [{name:"Mining", amount:miningUsd}] : []),
     ...(honeygainTodayUsd == null ? [] :
       [{name:"Honeygain", amount:honeygainTodayUsd, precision:2}]),
   ].sort((a,b) => b.amount - a.amount);
@@ -2152,10 +2163,10 @@ const summary =
       <div className="grid gap-3">
       <section className="h-full min-w-0 space-y-2 rounded-2xl border border-[#242b33] bg-[#0d1014] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h2 className="text-[15px] font-semibold">Projects ({activeProgramCards.length})</h2>
-          <span className="text-[11px] text-muted-foreground">Sorted by balance · {activeProgramCards.length} projects</span>
+          <h2 className="text-[15px] font-semibold">Projects ({activeCount})</h2>
+          <span className="text-[11px] text-muted-foreground">{activeCount} projects</span>
         </div>
-{activeProgramCards.length ===
+{activeCount ===
 0 ? (
           <Card className="border-border/50 bg-card/70">
             <CardContent className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
@@ -2172,6 +2183,7 @@ const summary =
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(230px,255px))] sm:justify-start">
+  {hasMining && <RabidMiningCard reading={mining} dailyUsd={miningUsd} />}
   {activeProgramCards.map(
               (
                 item

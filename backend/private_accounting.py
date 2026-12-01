@@ -38,6 +38,8 @@ def private_accounting_profile() -> dict[str, Any]:
         "rollercoinHistoricalTrx": max(0.0, _finite(parsed.get("rollercoinHistoricalTrx"))),
         "rollercoinSeptemberBaselineTrx": max(0.0, _finite(parsed.get("rollercoinSeptemberBaselineTrx"))),
         "luloSeptemberOpeningEarnedUsd": max(0.0, _finite(parsed.get("luloSeptemberOpeningEarnedUsd"))),
+        "rabidNebAddress": os.getenv("NAM_RABID_NEB_ADDRESS", "").strip(),
+        "rabidPrlAddress": os.getenv("NAM_RABID_PRL_ADDRESS", "").strip(),
         "loopscaleWallet": str(parsed.get("loopscaleWallet") or "").strip() or None,
         "netWorthHistory": [
             {"date": str(row.get("date") or ""), "value": _finite(row.get("value"))}
