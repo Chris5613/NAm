@@ -674,9 +674,16 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     useMemo(
       () => {
         const autoProjects =
-          luloProjects.map(
-            createLuloProjectCard
-          );
+          luloProjects.map(project => {
+            const card = createLuloProjectCard(project);
+            // Owner-confirmed withdrawal: display zero for inactive Lulo
+            // without rewriting provider history or earned interest.
+            return inactiveProjectIds.includes(String(card.id))
+              ? { ...card, totalBalance: 0, assets: [], weightedApy: 0,
+                  dailyIncome: 0, monthlyIncome: 0, yearlyIncome: 0,
+                  luloFiveDayAverageUsd: 0 }
+              : card;
+          });
 
         const loopscaleProject =
           createLoopscaleProjectCard(
@@ -711,6 +718,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
         luloProjects,
         loopscaleSnapshot,
         manualPositions,
+        inactiveProjectIds,
       ]
     );
 
