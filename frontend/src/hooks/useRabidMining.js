@@ -9,6 +9,17 @@ async function read(url, signal) {
   return result.json();
 }
 
+// Independent market quote for the exact Neural Engine Byte asset, not a
+// ticker-only lookup. Reject stale quotes and never hard-code a USD price.
+export function nebMarketQuote(payload, now = Date.now()) {
+  const quote = payload?.coins?.["coingecko:neural-engine-byte"];
+  const price = quote?.price;
+  const age = now - Number(quote?.timestamp) * 1000;
+  return typeof price === "number" && Number.isFinite(price) && price > 0 &&
+    Number.isFinite(age) && age >= -60000 && age <= 15 * 60000
+    ? { price, timestamp: quote.timestamp } : null;
+}
+
 export function miningReading(coin, miner, config, today) {
   if (!miner?.known) return null;
   const neb = coin === "neb";
@@ -36,7 +47,7 @@ export function miningReading(coin, miner, config, today) {
     hashrate: hash(worker.hashrate_15m ?? worker.hashrate),
   })) : null;
   return { earned, dailyUsd, hashrate: hash(miner.hashrate_15m),
-    hashrate1h: hash(miner.hashrate_1h), hashrate24h: hash(miner.hashrate_24h), workers, owed: Number.isFinite(owed) ? owed / 1e8 : null,
+    hashrate1h: hash(miner.hashrate_1h), hashrate24h: hash(miner.hashrate_24h), workers, priceUsd: price > 0 ? Number(price) : null, priceSource: config?.priceSource ?? "Rabid Pool", priceTimestamp: config?.priceTimestamp ?? null, owed: Number.isFinite(owed) ? owed / 1e8 : null,
     paid: Number.isFinite(paid) ? paid / 1e8 : null, priceNote: config?.price_note };
 }
 
@@ -53,11 +64,15 @@ export function useRabidMining(nebAddress, prlAddress, today) {
         try {
           const base = pool + "/" + coin;
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
-          const [miner, summary] = await Promise.all([
+          const [miner, summary, market] = await Promise.all([
             read(base + "/miner/" + encodeURIComponent(address), signal),
             read(base + "/summary", signal).catch(() => null),
+            coin === "neb" ? read("https://coins.llama.fi/prices/current/coingecko:neural-engine-byte?searchWidth=15m", signal).then(value => nebMarketQuote(value)).catch(() => null) : null,
           ]);
-          return miningReading(coin, miner, summary?.config, today);
+          const config = market ? { ...summary?.config, neb_usd: market.price,
+            priceSource: "CoinGecko via DefiLlama", priceTimestamp: market.timestamp,
+            price_note: "NEB valued at recent market quote" } : summary?.config;
+          return miningReading(coin, miner, config, today);
         } catch {
           return null;
         }
