@@ -51,6 +51,8 @@ def financial_balance_rows(month, records, live, devices, current_month):
     """Server-side asset list prior to cash/AP ledger application."""
     records, live = object_value(records), object_value(live)
     current = object_value(records.get(month))
+    if current.get("locked") and isinstance(current.get("archivedAssetRows"), list):
+        return deepcopy(current["archivedAssetRows"])
     previous = object_value(records.get(shift_month(month, -1)))
     saved = array(current.get("items"))
     prior = array(previous.get("items"))
@@ -375,3 +377,94 @@ def with_journal_equipment(base_rows, journal, month, locked=False):
                         "retirementMonth": disposal_month})
             break
     return rows
+
+
+def archive_month_end_assets(records, month, backup, bitcoin_usd, devices, phones, journal):
+    """Archive the last dated observations, not today's market values.
+    
+    Explicit saved closes take priority. Source freshness metadata remains
+    in the original backup; the owner accepts recorded month-end estimates
+    for internal reporting. No journal or income entry is posted here.
+    """
+    from .financial_core import phone_asset_rows
+    result = deepcopy(object_value(records))
+    record = object_value(result.get(month))
+    if isinstance(record.get("archivedAssetRows"), list):
+        return result
+    backup = object_value(backup)
+    if not isinstance(backup.get("projects"), list) or not backup["projects"]:
+        return result
+    if str(backup.get("date") or "")[:7] != month:
+        return result
+    prior = object_value(result.get(shift_month(month, -1)))
+    items = [dict(row) for row in array(record.get("items")) if isinstance(row, dict)]
+    by_name = {asset_key(row.get("name")): row for row in items}
+    exclusions = {asset_key(name) for name in array(record.get("excluded"))}
+    observations = {}
+    for row in backup["projects"]:
+        if not isinstance(row, dict) or row.get("inactive"):
+            continue
+        name = str(row.get("name") or "").strip()
+        key = asset_key(name)
+        amount = maybe_number(row.get("balanceUsd"))
+        if key and key not in ("lulo", "grass", "ratex", "rentals") and amount is not None and amount >= 0:
+            # Duplicate aliases must never be summed as separate assets.
+            observations.setdefault(key, (name, amount))
+    btc = maybe_number(bitcoin_usd)
+    if btc is not None and btc >= 0:
+        observations["btc"] = ("BTC", btc)
+    for key, (name, amount) in observations.items():
+        if key in exclusions:
+            continue
+        row = by_name.get(key)
+        if row is None:
+            row = {"name": name}
+            items.append(row)
+            by_name[key] = row
+        if maybe_number(row.get("end")) is None:
+            row.update(end=amount, closingBasis="owner-accepted-month-end-observation")
+    # Keep withdrawn Lulo at its explicitly recorded zero, never re-import
+    # the inactive feed balance. Carry a previous explicit zero forward.
+    for old in array(prior.get("items")):
+        if not isinstance(old, dict):
+            continue
+        key = asset_key(old.get("name"))
+        if key in exclusions or key in ("grass", "ratex", "rentals"):
+            continue
+        if key == "lulo" and maybe_number(old.get("end")) == 0 and key not in by_name:
+            row = {"name": old["name"], "start": 0, "end": 0}
+            items.append(row)
+            by_name[key] = row
+    previous = {asset_key(row.get("name")): row for row in array(prior.get("items"))
+                if isinstance(row, dict)}
+    for row in items:
+        key = asset_key(row.get("name"))
+        if maybe_number(row.get("start")) is None:
+            opening = maybe_number(previous.get(key, {}).get("end"))
+            if opening is None and month == "2026-11" and key in ("bixberry", "honeygain"):
+                opening = 0
+            if opening is not None:
+                row["start"] = opening
+    # Run the same acquisition, depreciation and disposal projection used
+    # in the open month, but with only the dated closing observations.
+    working = {**record, "items": items, "locked": False}
+    projection = {**result, month: working}
+    rows = financial_balance_rows(month, projection, {}, devices, month)
+    rows += phone_asset_rows(phones, month)
+    rows = with_journal_equipment(rows, journal, month, False)
+    # Preserve missing balances as unknown, and make missing evidence
+    # retryable rather than freezing a partial archive forever.
+    for row in rows:
+        if str(row.get("id") or "").startswith("project:"):
+            key = asset_key(row.get("name"))
+            if key not in by_name:
+                item = {"name": row["name"], "start": row.get("start"), "end": row.get("end")}
+                items.append(item)
+                by_name[key] = item
+    if any(row.get("end") is None for row in rows):
+        # Do not replace the incomplete original lock until evidence exists.
+        return result
+    result[month] = {**record, "items": items, "archivedAssetRows": rows,
+                     "assetArchiveBasis": "owner-accepted-dated-balances-and-book-equipment",
+                     "assetArchiveDate": backup.get("date")}
+    return result
