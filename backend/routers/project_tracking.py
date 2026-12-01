@@ -525,9 +525,18 @@ async def receive_latest(payload: dict, user: User = Depends(current_user),
         current = validate_item(source_item, projects.get(str(item.get("id"))), now)
         if current:
             projects[current["id"]] = current
+    # Owner-confirmed Lulo withdrawal: the inactive reporting asset is zero,
+    # regardless of an old browser's cached provider balance. Do not alter
+    # provider observations, transactions, or booked earnings.
+    inactive_config = setting(db, user.id, "yield_inactive_project_ids_v1")
+    inactive_ids = set(inactive_config.get("ids", [])) if isinstance(inactive_config, dict) and isinstance(inactive_config.get("ids"), list) else set()
     # Re-evaluate all preserved rows, even when their next source reading has
     # not arrived. An inactive project must never appear in stale alerts.
     for project in projects.values():
+        if (str(project.get("id", "")).startswith("lulo-project-")
+                and project.get("id") in inactive_ids):
+            project.update(balanceUsd=0, assetBalances=[], inactive=True,
+                           balanceSource="owner-confirmed-withdrawal")
         project["stale"] = is_project_stale(project, now)
     stored = {"receivedAt": now.isoformat(), "projects": list(projects.values())}
     save_setting(db, user.id, LATEST_KEY, stored)
