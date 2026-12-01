@@ -1,26 +1,51 @@
-import React from "react";
+import { useState } from "react";
+import { ChevronRight, Pickaxe } from "lucide-react";
+import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const quantity = value => value == null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 8 });
 
-export default function RabidMiningCard({ reading, dailyUsd }) {
+export default function RabidMiningCard({ reading, dailyUsd, logo, onLogoChange }) {
+  const [expanded, setExpanded] = useState(false);
+  const amount = dailyUsd == null ? "—" : "$" + dailyUsd.toFixed(2);
+  const tracked = Boolean(reading.neb && reading.prl);
+  const status = tracked ? "Tracked" : reading.neb || reading.prl ? "Partial" : "Pending";
+
   return (
-    <div className="rounded-2xl border border-border/60 bg-[#13181e] px-3.5 py-2.5">
-      <h3 className="text-[12px] font-semibold">Mining</h3>
-      <p className="text-sm font-semibold tabular-nums">
-        {dailyUsd == null ? "—" : "$" + dailyUsd.toFixed(2)} <span className="text-xs font-normal text-muted-foreground">earned today · est.</span>
-      </p>
-      <details className="mt-1 text-xs">
-        <summary className="cursor-pointer text-muted-foreground">NEB + PRL · Rabid Pool</summary>
-        <table className="mt-2 w-full text-right tabular-nums">
-          <thead><tr><th className="text-left">Coin</th><th>Today</th><th>Owed</th><th>Paid</th></tr></thead>
-          <tbody>{["neb", "prl"].map(coin => (
-            <tr key={coin}><th className="text-left">{coin.toUpperCase()}</th>
-              {["earned", "owed", "paid"].map(key => <td key={key}>{quantity(reading[coin]?.[key])}</td>)}
-            </tr>
-          ))}</tbody>
-        </table>
-        {reading.neb?.priceNote && <p className="mt-2 text-muted-foreground">{reading.neb.priceNote}</p>}
-      </details>
+    <div className="overflow-hidden rounded-2xl border border-border/60 bg-[#13181e] shadow-sm transition-all duration-200 hover:border-border hover:bg-[#171d24]">
+      <div className="flex w-full min-w-0 items-start gap-2 px-3.5 py-2.5">
+        <ProjectLogoButton platform="Mining" logo={logo} onLogoChange={onLogoChange}
+          fallbackIcon={<Pickaxe aria-hidden="true" className="h-5 w-5 text-amber-300" />} />
+        <button type="button" onClick={() => setExpanded(true)} aria-label="Mining project details"
+          className="flex min-w-0 flex-1 items-start gap-2 text-left">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="min-w-0 truncate text-[12px] font-semibold">Mining</span>
+              <span className={`shrink-0 text-[9px] ${tracked ? "text-emerald-400" : "text-amber-300"}`}>● {status}</span>
+            </div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums" title="Estimated earnings today">{amount}</div>
+          </div>
+          <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      </div>
+      <Dialog open={expanded} onOpenChange={setExpanded}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Mining</DialogTitle></DialogHeader>
+          <div className="rounded-xl border border-border/50 px-4 py-3">
+            <div className="text-xs text-muted-foreground">Rabid Pool · Estimated earnings today</div>
+            <div className="mt-1 text-lg font-semibold tabular-nums">{amount}</div>
+          </div>
+          <table className="w-full text-right text-sm tabular-nums">
+            <thead className="text-xs text-muted-foreground"><tr><th className="text-left">Coin</th><th>Today</th><th>Owed</th><th>Paid</th></tr></thead>
+            <tbody>{["neb", "prl"].map(coin => (
+              <tr key={coin}><th className="py-2 text-left">{coin.toUpperCase()}</th>
+                {["earned", "owed", "paid"].map(key => <td key={key}>{quantity(reading[coin]?.[key])}</td>)}
+              </tr>
+            ))}</tbody>
+          </table>
+          {reading.neb?.priceNote && <p className="text-xs text-muted-foreground">{reading.neb.priceNote}</p>}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1202,6 +1202,7 @@ function ProjectDetailsModal({ title, onClose, onDeactivate, projections, childr
 
 function ProjectLogoButton({
   platform,
+  fallbackIcon,
   logo,
   onLogoChange,
 }) {
@@ -1338,9 +1339,7 @@ function ProjectLogoButton({
             "
           />
         ) : (
-          getInitials(
-            platform
-          )
+          fallbackIcon ?? getInitials(platform)
         )}
       </label>
     </div>

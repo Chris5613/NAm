@@ -2183,7 +2183,14 @@ const summary =
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(230px,255px))] sm:justify-start">
-  {hasMining && <RabidMiningCard reading={mining} dailyUsd={miningUsd} />}
+  {hasMining && (
+    <RabidMiningCard
+      reading={mining}
+      dailyUsd={miningUsd}
+      logo={projectLogos["mining-project"]}
+      onLogoChange={value => setProjectLogo("mining-project", value)}
+    />
+  )}
   {activeProgramCards.map(
               (
                 item
