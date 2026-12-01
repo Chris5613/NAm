@@ -1,7 +1,8 @@
 """Server-owned scheduled jobs, with one Postgres advisory-lock leader."""
 
 import asyncio
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
+import calendar
 from zoneinfo import ZoneInfo
 import logging
 from typing import Any
@@ -18,6 +19,8 @@ from .provider_monthly_income import monthly_provider_income
 from .monthly_snapshot_guard import guard_monthly_snapshots
 from .monthly_snapshot_rollover import lock_finished_months
 from .monthly_changes_seal import seal_completed_business_months
+from .financial_balance_rows import archive_month_end_assets
+from .financial_core import maybe_number
 from .legacy_income_reconciliation import confirmed_november_sources
 
 _scheduler_task: asyncio.Task | None = None
@@ -178,6 +181,14 @@ def take_project_balance_snapshots(day: str, scheduled_at: datetime | None = Non
                 "source": "server-scheduler",
                 "incomplete": not saved_projects or feed_age_seconds is None or feed_age_seconds > 20 * 60,
             }
+            # Freeze the dated equipment inputs at the final nightly capture.
+            target = date.fromisoformat(day)
+            if target.day == calendar.monthrange(target.year, target.month)[1]:
+                hardware = setting_value(db, user.id, "hardware_payback_devices_v1")
+                phones = setting_value(db, user.id, "financials_unetwork_business_phones_v1")
+                snapshot["financialHardware"] = [{k: v for k, v in row.items() if k != "photo"}
+                    for row in hardware if isinstance(row, dict)] if isinstance(hardware, list) else []
+                snapshot["financialPhones"] = phones if isinstance(phones, list) else []
             set_setting(db, user.id, key, snapshot)
             # Alerts are stored separately; no UI labels added.
             if snapshot["incomplete"] or any(p["stale"] for p in saved_projects):
@@ -291,18 +302,67 @@ def seal_monthly_business_periods() -> int:
                 Setting.user_id == user_id,
                 Setting.key == "monthly_business_changes_v1",
             ))
-            if entry is None or not isinstance(entry.value, dict):
-                db.rollback()
-                continue
+            original = entry.value if entry is not None and isinstance(entry.value, dict) else {}
             snapshot = db.scalar(select(Setting).where(
                 Setting.user_id == user_id,
                 Setting.key == "yield_monthly_snapshots_v1",
             ))
-            revised = seal_completed_business_months(
-                entry.value, snapshot.value if snapshot else None, month
-            )
-            if revised != entry.value:
-                entry.value = revised
+            income = snapshot.value if snapshot and isinstance(snapshot.value, dict) else {}
+            revised = original
+            closes = setting_value(db, user_id, "financials_month_closes_v1") or {}
+            for period in sorted(set(original) | set(income)):
+                if not isinstance(period, str) or len(period) != 7 or period >= month:
+                    continue
+                try:
+                    first = date.fromisoformat(period + "-01")
+                except ValueError:
+                    continue
+                saved = revised.get(period) or {}
+                if isinstance(saved.get("archivedAssetRows"), list) or (isinstance(closes, dict) and isinstance(closes.get(period), dict) and isinstance(closes[period].get("rows"), list)):
+                    continue
+                last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+                backup = setting_value(db, user_id, PROJECT_SNAPSHOT_PREFIX + last.isoformat())
+                if not isinstance(backup, dict) or backup.get("date") != last.isoformat():
+                    continue
+                boundary = datetime.combine(last + timedelta(days=1), datetime.min.time(), tzinfo=PACIFIC)
+                try:
+                    captured = datetime.fromisoformat(str(backup.get("capturedAt")).replace("Z", "+00:00"))
+                    if captured.tzinfo is None or abs((captured - boundary).total_seconds()) > 15 * 60:
+                        continue
+                except (ValueError, TypeError):
+                    continue
+                # A dated cached BTC valuation captured at the closing boundary
+                # is acceptable book evidence; never use the current price.
+                next_day = (last + timedelta(days=1)).isoformat()
+                nightly = db.scalars(select(NetWorthSnapshot).where(
+                    NetWorthSnapshot.user_id == user_id,
+                    NetWorthSnapshot.timestamp.like(next_day + "%"),
+                    NetWorthSnapshot.source == "server-scheduler",
+                ).order_by(NetWorthSnapshot.timestamp)).first()
+                btc = None
+                if nightly is not None and isinstance(nightly.data, dict):
+                    try:
+                        stamp = datetime.fromisoformat(nightly.timestamp)
+                        if stamp.tzinfo is not None and 0 <= (stamp - boundary).total_seconds() <= 15 * 60:
+                            value = maybe_number(nightly.data.get("bitcoinLegacyUsd"))
+                            if value is not None and value > 0:
+                                btc = value
+                    except (ValueError, TypeError):
+                        pass
+                hardware = backup.get("financialHardware")
+                if not isinstance(hardware, list):
+                    hardware = setting_value(db, user_id, "hardware_payback_devices_v1") or []
+                phones = backup.get("financialPhones")
+                if not isinstance(phones, list):
+                    phones = setting_value(db, user_id, "financials_unetwork_business_phones_v1") or []
+                journal = setting_value(db, user_id, "financials_journal_v1") or []
+                revised = archive_month_end_assets(revised, period, backup, btc, hardware, phones, journal)
+            revised = seal_completed_business_months(revised, income, month)
+            if revised != original:
+                if entry is None:
+                    db.add(Setting(user_id=user_id, key="monthly_business_changes_v1", value=revised))
+                else:
+                    entry.value = revised
                 db.commit()
                 updated += 1
             else:
