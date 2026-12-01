@@ -30,19 +30,26 @@ export function miningReading(coin, miner, config, today) {
   const dailyUsd = earned === 0 ? 0 : earned != null && price > 0 ? earned * price : null;
   const owed = neb ? miner.balance_planck : miner.owed_sats;
   const paid = neb ? miner.paid_planck : miner.total_paid_sats;
-  return { earned, dailyUsd, owed: Number.isFinite(owed) ? owed / 1e8 : null,
+  const hash = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  const workers = Array.isArray(miner.workers) ? miner.workers.map(worker => ({
+    name: String(worker.name ?? worker.worker ?? worker.worker_name ?? "Unknown"),
+    hashrate: hash(worker.hashrate_15m ?? worker.hashrate),
+  })) : null;
+  return { earned, dailyUsd, hashrate: hash(miner.hashrate_15m),
+    hashrate1h: hash(miner.hashrate_1h), hashrate24h: hash(miner.hashrate_24h), workers, owed: Number.isFinite(owed) ? owed / 1e8 : null,
     paid: Number.isFinite(paid) ? paid / 1e8 : null, priceNote: config?.price_note };
 }
 
 export function useRabidMining(nebAddress, prlAddress, today) {
   const [reading, setReading] = useState(null);
   useEffect(() => {
-    if (!nebAddress || !prlAddress) return;
+    if (!nebAddress && !prlAddress) return;
     let stopped = false;
     let timer;
     const controller = new AbortController();
     async function refresh() {
       const results = await Promise.all([["neb", nebAddress], ["prl", prlAddress]].map(async ([coin, address]) => {
+        if (!address) return null;
         try {
           const base = pool + "/" + coin;
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
