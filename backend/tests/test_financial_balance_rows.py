@@ -1,7 +1,7 @@
 """Balance-sheet equipment migration parity fixtures."""
 import unittest
 from backend.financial_balance_rows import (
-    financial_balance_rows, with_journal_equipment,
+    financial_balance_rows, with_journal_equipment, archive_month_end_assets,
 )
 from backend.financial_core import phone_asset_rows
 
@@ -186,6 +186,47 @@ class FinancialBalanceRowsTests(unittest.TestCase):
                                       "2026-11")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["end"], 110)
+
+
+
+    def test_month_rollover_restores_dated_assets_and_preserves_explicit_closes(self):
+        records = {
+            "2026-12": {"locked": True, "items": [
+                {"name": "BTC", "end": 1000}, {"name": "Salad", "end": 20},
+                {"name": "Lulo", "end": 0},
+            ]},
+            "2027-01": {"locked": True, "revenueSnapshot": 50, "items": [
+                {"name": "Lulo", "end": 0}, {"name": "Salad"},
+            ]},
+        }
+        backup = {"date": "2027-01-31", "projects": [
+            {"name": "Salad", "balanceUsd": 35, "stale": True},
+            {"name": "Bixberry", "balanceUsd": 12},
+            {"name": "Lulo", "balanceUsd": 1500, "inactive": True},
+            {"name": "Rentals", "balanceUsd": 25},
+        ]}
+        hardware = [{"id": "gpu", "name": "RTX 5080", "cost": 1950,
+                     "startMonth": "2027-01"}]
+        archived = archive_month_end_assets(records, "2027-01", backup, 1100, hardware, [], [])
+        rows = financial_balance_rows("2027-01", archived, {"salad": 999}, [], "2027-02")
+        values = {r["id"]: r for r in rows}
+        self.assertEqual(values["project:salad"]["start"], 20)
+        self.assertEqual(values["project:salad"]["end"], 35)
+        self.assertEqual(values["project:btc"]["end"], 1100)
+        self.assertEqual(values["project:lulo"]["end"], 0)
+        self.assertNotIn("project:rentals", values)
+        self.assertEqual(values["device:gpu"]["end"], 1917.5)
+        self.assertEqual(archived["2027-01"]["revenueSnapshot"], 50)
+        self.assertEqual(archive_month_end_assets(archived, "2027-01", backup, 999, [], [], []), archived)
+        self.assertNotIn("archivedAssetRows", records["2027-01"])
+        next_rows = financial_balance_rows("2027-02", archived, {"salad": 40}, hardware, "2027-02")
+        self.assertEqual(next(r for r in next_rows if r["id"] == "project:salad")["start"], 35)
+
+    def test_missing_month_end_evidence_is_not_replaced_with_live_values(self):
+        records = {"2026-12": {"locked": True, "items": [{"name": "BTC", "end": 1000}]},
+                   "2027-01": {"locked": True, "items": [{"name": "BTC"}]}}
+        backup = {"date": "2027-01-31", "projects": [{"name": "Salad", "balanceUsd": 10}]}
+        self.assertEqual(archive_month_end_assets(records, "2027-01", backup, None, [], [], []), records)
 
 
 if __name__ == "__main__":
