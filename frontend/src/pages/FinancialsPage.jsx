@@ -11,7 +11,6 @@ import { useBackendFinancialCore } from "@/hooks/useBackendFinancialCore";
 import { useBackendCurrentLedger } from "@/hooks/useBackendCurrentLedger";
 import { useBackendFinancialBalanceRows } from "@/hooks/useBackendFinancialBalanceRows";
 import { useBackendTrialBalance } from "@/hooks/useBackendTrialBalance";
-import { useFinancialFastQuery } from "@/hooks/useFinancialFastQuery";
 import { financialCacheKey, readFinancialCache, requestFinancialCache } from "@/lib/financialFastCache";
 
 
@@ -206,17 +205,6 @@ export default function FinancialsPage() {
     const timer = window.setInterval(refreshPower, 90000);
     return () => { active=false; window.clearInterval(timer); };
   }, [month]);
-  const closeReadinessState = useFinancialFastQuery({
-    path: "/api/project-tracking/financial-core/close-readiness/" + month,
-    enabled: month < getCurrentMonthKey(), maxAgeMs: 30000,
-    intervalMs: 90000,
-    validator: result => result?.sourceOfCalculation ===
-      "backend-financial-close-readiness-v1" &&
-      result.month === month && result.readOnly === true &&
-      Array.isArray(result.missingEvidence),
-  });
-  const historicalCloseReadiness = closeReadinessState.data ||
-    (closeReadinessState.error ? { unavailable: true } : null);
   const closeSnapshot = closedMonths[month] || null;
   const protectedMonth = key => isFinancialMonthProtected(key, closedMonths, records);
   // The backend owns balance rows, business phone PPE, hardware trades,
@@ -669,53 +657,6 @@ export default function FinancialsPage() {
       </div>
     </div>
 
-    {recorded.locked && !closeSnapshot && month < getCurrentMonthKey() && <p
-      role="status" className="rounded-xl border border-amber-500/40 px-4 py-3 text-xs text-amber-200">
-      This historical month is protected from journal edits by its Monthly Changes lock.
-      A separate certified Financials closing statement has not been recorded.
-      {historicalCloseReadiness?.missingEvidence?.length > 0 &&
-        <> Evidence still needed: {historicalCloseReadiness.missingEvidence.join("; ")}.</>}
-      {historicalCloseReadiness?.unavailable &&
-        <> The backend close-readiness report is currently unavailable.</>}
-    </p>}
-    {recorded.locked && !closeSnapshot &&
-      month < getCurrentMonthKey() &&
-      (historicalCloseReadiness?.assetEvidenceRows?.length > 0 ||
-       historicalCloseReadiness?.bankOpeningEvidence) &&
-      <details className="rounded-xl border border-amber-500/25 bg-[#111a21] p-4 text-xs text-[#d6e1e9]">
-        <summary className="cursor-pointer font-semibold text-amber-200">
-          Historical closing evidence needed — {monthTitle(month)}
-        </summary>
-        <p className="mt-3 text-[#9fb4c6]">
-          Recorded estimates are preserved, but they are not certified
-          closing values. No bank balance or journal entry has been changed.
-        </p>
-        {historicalCloseReadiness.bankOpeningEvidence?.status === "missing" &&
-          <p className="mt-3 text-amber-200">
-            Bank opening: {historicalCloseReadiness.bankOpeningEvidence.requiredEvidence}.
-          </p>}
-        <ul className="mt-3 space-y-2">
-          {(historicalCloseReadiness.assetEvidenceRows || []).map((asset, index) =>
-            <li key={asset.name + index} className="flex flex-wrap justify-between gap-2 rounded-lg border border-[#263342] px-3 py-2">
-              <span>{asset.name}</span>
-              <span className="text-[#a9bac8]">
-                {asset.reportedEndingUsd == null
-                  ? "Unknown"
-                  : formatCurrency(asset.reportedEndingUsd)}
-                {" · "}
-                {asset.status === "estimated-needs-document"
-                  ? "Needs month-end evidence"
-                  : asset.status === "unknown"
-                  ? "Missing ending value" : "Saved value (not independently audited)"}
-              </span>
-            </li>)}
-        </ul>
-        <p className="mt-3 text-[#9fb4c6]">
-          To certify this period, supply original dated statements for the
-          estimated rows and the beginning bank cash. These documents are
-          reviewed before any formal close; missing values are never set to zero.
-        </p>
-      </details>}
     {tab === "balance" && <>
       <div className="grid gap-3 sm:grid-cols-3">
         {metric(assetsEnd === null && missingAssetCount > 0 ? "Business Assets (known subtotal)" : "Business Assets",
