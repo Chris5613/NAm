@@ -64,7 +64,8 @@ def financial_balance_rows(month, records, live, devices, current_month):
     names = ([x.get("name") for x in saved] if current.get("locked")
              else ([x.get("name") for x in saved] +
                    [x.get("name") for x in prior] +
-                   ["BTC" if key == "btc" else key for key in live]))
+                   [{"btc": "BTC", "neb": "NEB"}.get(key, key) for key in live
+                    if key != "neb" or month == current_month]))
     candidates = {}
     for item in names:
         name = str(item or "").strip()
@@ -95,6 +96,8 @@ def financial_balance_rows(month, records, live, devices, current_month):
         end = (maybe_number(live.get(key)) if month == current_month and
                maybe_number(live.get(key)) is not None else
                maybe_number(row.get("end")))
+        if key == "neb" and key in live and month == current_month:
+            end = maybe_number(row.get("end") if current.get("locked") else live[key])
         val = {
             "id": "project:" + key, "name": name, "category": category(name),
             "start": start, "end": end, "source": "monthly-changes",

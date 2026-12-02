@@ -30,6 +30,7 @@ const POWER_ESTIMATE_KEY = "financials_power_estimates_v1";
 const MONTH_CLOSE_KEY = "financials_month_closes_v1";
 const FINANCIAL_LABELS_KEY = "financials_account_labels_v1";
 const BALANCE_LAYOUT_KEY = "financials_balance_sheet_layout_v1";
+const NEB_HOLDINGS_KEY = "financials_neb_holdings_v1";
 const card = "rounded-2xl border border-[#263342] bg-[#0b1017]";
 const field = "w-full rounded-lg border border-[#3c5267] bg-[#101923] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400";
 // Display-only asset groups. Preserve backend categories and all ledger totals.
@@ -37,7 +38,7 @@ const isDigitalAssetHolding = row => {
   const key = String(row?.id || "") + " " + String(row?.name || "");
   // Kryptex's held BTC belongs beside wallet crypto assets, not USD platform balances.
   // Use the existing row and valuation unchanged; this is only a display grouping.
-  return /\b(bitcoin|btc|ethereum|eth|cryptocurrency|crypto|token|wallet|kryptex)\b/i.test(key) ||
+  return /\b(bitcoin|btc|ethereum|eth|cryptocurrency|crypto|token|wallet|kryptex|neb)\b/i.test(key) ||
     /^(?:project:)?(?:btc|bitcoin|ethereum|eth|crypto|cryptocurrency|kryptex)$/i.test(String(row?.id || ""));
 };
 const categories = [
@@ -117,7 +118,34 @@ export default function FinancialsPage() {
   const [month, setMonth] = useState(getCurrentMonthKey);
   const [records, setRecords] = useState(() => readJson(RECORDS_KEY, {}));
   const [journal, setJournal] = useState(() => readJson(JOURNAL_KEY, []));
-  const { live, error: liveError, unauthorized: liveUnauthorized } = useBackendFinancialLiveBalances();
+  const [balanceRefreshVersion, setBalanceRefreshVersion] = useState(0);
+  const { live, nebHolding, error: liveError, unauthorized: liveUnauthorized } =
+    useBackendFinancialLiveBalances(balanceRefreshVersion);
+  const [nebDraft, setNebDraft] = useState(null);
+  const [nebSaving, setNebSaving] = useState(false);
+  const [nebError, setNebError] = useState("");
+  async function saveNebHolding(event) {
+    event.preventDefault();
+    if (nebSaving) return;
+    const quantity = Number(nebDraft);
+    if (!nebDraft?.trim() || !Number.isFinite(quantity) || quantity < 0) {
+      setNebError("Enter your NEB balance.");
+      return;
+    }
+    setNebSaving(true);
+    setNebError("");
+    try {
+      await api.patch(`/api/settings/${NEB_HOLDINGS_KEY}`, {
+        before: nebHolding, after: { quantity },
+      });
+      setNebDraft(null);
+    } catch (error) {
+      setNebError(error.message);
+    } finally {
+      setBalanceRefreshVersion(value => value + 1);
+      setNebSaving(false);
+    }
+  }
   const [hardwareDevices, setHardwareDevices] = useState(readHardwareRegister);
   const [businessPhones, setBusinessPhones] = useState(readUnetworkPhones);
   const [phoneInventory, setPhoneInventory] = useState(readPhoneInventory);
@@ -691,8 +719,25 @@ export default function FinancialsPage() {
                 }}>
                 <th colSpan={4} className="px-2 py-2 text-left text-xs uppercase tracking-wider text-sky-300">{section.name}
                   {draggingBalance && <span className="ml-3 normal-case font-normal text-sky-200/75">Drop to move into this section</span>}
+                  {section.id === "digital" && !protectedMonth(month) && month === getCurrentMonthKey() && live &&
+                    <button type="button" onClick={() => { setNebError(""); setNebDraft(String(nebHolding?.quantity ?? "")); }}
+                      className="ml-3 text-xs font-medium normal-case tracking-normal text-sky-200 hover:underline">
+                      {nebHolding ? "Edit NEB holdings" : "Add NEB holdings"}
+                    </button>}
                 </th>
               </tr>
+              {section.id === "digital" && nebDraft != null && !protectedMonth(month) && month === getCurrentMonthKey() &&
+                <tr><td colSpan={4} className="p-2">
+                  <form onSubmit={saveNebHolding} className="flex flex-wrap items-end gap-2">
+                    <label className="text-xs text-muted-foreground">NEB quantity
+                      <input autoFocus className={field + " mt-1 block"} type="number" min="0" step="any" required
+                        value={nebDraft} onChange={event => setNebDraft(event.target.value)} />
+                    </label>
+                    <button type="submit" disabled={nebSaving} className="rounded-md bg-sky-300 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50">Save</button>
+                    <button type="button" onClick={() => setNebDraft(null)} className="px-2 py-2 text-xs text-slate-300">Cancel</button>
+                    {nebError && <span role="alert" className="text-xs text-rose-300">{nebError}</span>}
+                  </form>
+                </td></tr>}
               {section.rows.map((row, rowIndex) => <Fragment key={row.id}>
                 {balanceDropPreview?.section === section.id && balanceDropPreview.beforeRowId === row.id && draggingBalance && (
                   <tr className="bg-sky-400/10" onDragOver={event => {
@@ -774,10 +819,12 @@ export default function FinancialsPage() {
                       className="max-w-full text-left text-inherit hover:text-sky-300 hover:underline focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400">
                       {balanceDisplayName(row,accountLabels)}
                     </button>
-                  )}{row.unverifiedOpening ? <span className="ml-2 text-xs text-amber-300">(opening unknown)</span> : null}</td>
+                  )}{row.unverifiedOpening ? <span className="ml-2 text-xs text-amber-300">(opening unknown)</span> : null}
+                  {row.id === "project:neb" && month === getCurrentMonthKey() && Number.isFinite(nebHolding?.quantity) && !protectedMonth(month) &&
+                    <span className="ml-2 text-xs text-muted-foreground">{nebHolding.quantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} NEB</span>}</td>
                 <td className="py-2.5 text-right tabular-nums">{money(row.start)}</td>
                 <td className={`py-2.5 text-right tabular-nums ${row.start !== null && row.end !== null && row.end < row.start ? "text-rose-400" : "text-emerald-400"}`}>{row.start === null || row.end === null ? (row.journalChange != null ? signed(row.journalChange) : "$0.00") : signed(rounded(row.end-row.start))}</td>
-                <td className="py-2.5 text-right font-semibold tabular-nums">{money(row.end)}</td>
+                <td className="py-2.5 text-right font-semibold tabular-nums">{row.id === "project:neb" && row.end == null ? "—" : money(row.end)}</td>
                 </tr>
               </Fragment>)}
               {balanceDropPreview?.section === section.id && balanceDropPreview.beforeRowId === null && draggingBalance && (

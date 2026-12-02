@@ -4,12 +4,25 @@ Never turns earned income into an asset twice, never adds a wallet balance to
 revenue, and never writes an inferred bank opening or financial transaction.
 """
 import re
+from math import isfinite
 from .financial_core import (
     cents, number, maybe_number, normalize_lines, activity,
     phone_asset_rows, build_statement_rows, sum_business_rows,
 )
 from .financial_balance_rows import financial_balance_rows, with_journal_equipment
 from .financial_historical_ledger import movement_entries
+
+NEB_HOLDINGS_KEY = "financials_neb_holdings_v1"
+
+
+def neb_quantity(raw):
+    value = obj(raw).get("quantity")
+    try:
+        if type(value) in (int, float) and isfinite(value) and value >= 0:
+            return value
+    except OverflowError:
+        pass
+    return None
 
 
 def obj(value):
@@ -20,7 +33,7 @@ def arr(value):
     return value if isinstance(value, list) else []
 
 
-def current_live_assets(settings, bitcoin_usd):
+def current_live_assets(settings, bitcoin_usd, neb_usd=None):
     feed = obj(settings.get("yield_project_latest_balance_feed_v1"))
     latest = {}
     for row in arr(feed.get("projects")):
@@ -64,6 +77,8 @@ def current_live_assets(settings, bitcoin_usd):
     latest["lulo"] = 0
     if bitcoin_usd is not None:
         latest["btc"] = bitcoin_usd
+    if neb_quantity(settings.get(NEB_HOLDINGS_KEY)) is not None:
+        latest["neb"] = neb_usd
     return latest
 
 
@@ -137,14 +152,14 @@ def financial_statement_openings(settings, month):
     }
 
 
-def home_business_snapshot(settings, month, bitcoin_usd=None):
+def home_business_snapshot(settings, month, bitcoin_usd=None, neb_usd=None):
     records = obj(settings.get("monthly_business_changes_v1"))
     journal = arr(settings.get("financials_journal_v1"))
     hardware = arr(settings.get("hardware_payback_devices_v1"))
     phones = arr(settings.get("financials_unetwork_business_phones_v1"))
     closed = obj(settings.get("financials_month_closes_v1"))
     saved = obj(closed.get(month))
-    live = current_live_assets(settings, bitcoin_usd)
+    live = current_live_assets(settings, bitcoin_usd, neb_usd)
     if isinstance(saved.get("rows"), list):
         business = sum_business_rows(saved["rows"])
         return {"sourceOfCalculation": "backend-home-business",

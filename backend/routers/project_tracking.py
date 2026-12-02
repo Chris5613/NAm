@@ -40,7 +40,10 @@ from ..financial_current_journal import current_financial_ledger
 from ..financial_close_readiness import financial_close_readiness
 from ..financial_historical_ledger import (historical_trial_balance, persisted_historical_trial_inputs,
                                            HISTORICAL_SOURCE_KEYS)
-from ..home_business_snapshot import home_business_snapshot, financial_statement_openings
+from ..home_business_snapshot import (
+    NEB_HOLDINGS_KEY, financial_statement_openings, home_business_snapshot, neb_quantity,
+)
+from .market import neb_price
 from ..financial_core import evaluate_statement, calculate_net_worth, project_break_even, phone_asset_rows, sum_business_rows
 from ..persisted_income_snapshot import source_income_history, project_history_rows
 from ..manual_income_history import manual_income_for_user
@@ -62,6 +65,14 @@ KRYPTEX_MACHINES_KEY = "yield_kryptex_machine_snapshots_v1"
 KRYPTEX_TRACKER_KEY = "project_income_kryptex_tracker_v1"
 KRYPTEX_MACHINE_STALE_SECONDS = 5 * 60
 KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
+
+
+async def neb_holding_usd(source, user):
+    quantity = neb_quantity(source.get(NEB_HOLDINGS_KEY))
+    if not quantity:
+        return quantity
+    quote = (await neb_price(user)).get("quote")
+    return number(quantity * quote["price"]) if quote else None
 
 
 def setting(db: Session, uid: int, key: str) -> Any:
@@ -408,6 +419,7 @@ async def read_cross_page_integrity(
     pacific = now.astimezone(ZoneInfo("America/Los_Angeles"))
     month, day = pacific.strftime("%Y-%m"), pacific.strftime("%Y-%m-%d")
     keys = (
+        NEB_HOLDINGS_KEY,
         "yield_monthly_snapshots_v1",
         "yield_project_latest_balance_feed_v1",
         "project_income_portfolio_summary_v1",
@@ -467,6 +479,7 @@ async def read_cross_page_integrity(
         values, month, day, bitcoin_usd,
         source_months.get("months"), daily, trackers,
         current_kryptex_daily=current_daily,
+        neb_usd=await neb_holding_usd(values, user),
     )
     response.headers["Cache-Control"] = "private, no-store"
     return {**report, "calculatedAt": now.isoformat()}
@@ -1244,6 +1257,7 @@ async def source_owned_home_business(
     month = datetime.now(timezone.utc).astimezone(
         ZoneInfo("America/Los_Angeles")).strftime("%Y-%m")
     keys = (
+        NEB_HOLDINGS_KEY,
         "monthly_business_changes_v1", "financials_journal_v1",
         "hardware_payback_devices_v1", "financials_unetwork_business_phones_v1",
         "financials_month_closes_v1", "financials_confirmed_movements_v1",
@@ -1269,10 +1283,13 @@ async def source_owned_home_business(
         evidence, None, user_id=user.id, now=now
     )
     btc = valuation.get("bitcoin") or {}
-    result = home_business_snapshot(source, month, btc.get("valueUsd"))
+    result = home_business_snapshot(
+        source, month, btc.get("valueUsd"), await neb_holding_usd(source, user)
+    )
     response.headers["Cache-Control"] = "private, no-store"
     return {
         **result,
+        "nebHolding": source.get(NEB_HOLDINGS_KEY),
         "cryptoTotalUsd": valuation.get("cryptoTotalUsd"),
         "bitcoinQuoteSource": btc.get("quoteSource"),
         "bitcoinEvidenceComplete": (
