@@ -209,7 +209,9 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   const projectObservations = {
     acurast: Number.isFinite(acurast?.balanceAcu) && acurast.balanceAcu >= 0 &&
       validStamp(acurast.observedAt)
-      ? {balanceAcu: acurast.balanceAcu, observedAt: acurast.observedAt} : null,
+      ? {balanceAcu: acurast.balanceAcu, observedAt: acurast.observedAt,
+          balanceUsd: Number.isFinite(acurast.balanceUsd) && acurast.balanceUsd >= 0
+            ? acurast.balanceUsd : null} : null,
     bixberry: bixberry && typeof bixberry.currentBalance === "number" &&
       Number.isFinite(bixberry.currentBalance) && bixberry.currentBalance >= 0 &&
       validStamp(bixberry.lastSyncedAt)

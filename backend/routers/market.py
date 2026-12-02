@@ -78,6 +78,25 @@ async def cached_get(
     return await task
 
 
+async def acurast_price_usd() -> float | None:
+    try:
+        quotes = await cached_get(
+            "acurast-price:coingecko",
+            "https://api.coingecko.com/api/v3/simple/price"
+            "?ids=acurast&vs_currencies=usd&include_last_updated_at=true",
+            {},
+            timeout=5,
+        )
+        quote = quotes["acurast"]
+        usd = quote["usd"]
+        age = time.time() - quote["last_updated_at"]
+        if type(usd) in (int, float) and isfinite(usd) and usd > 0 and -60 <= age <= 900:
+            return usd
+    except (HTTPException, KeyError, TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
 @router.get("/neb-price")
 async def neb_price(user: User = Depends(current_user)) -> dict:
     """Select the freshest USD quote for Neural Engine Byte."""

@@ -44,7 +44,7 @@ from ..financial_historical_ledger import (historical_trial_balance, persisted_h
                                            HISTORICAL_SOURCE_KEYS)
 from ..home_business_snapshot import financial_statement_openings, home_business_snapshot
 from ..private_accounting import private_accounting_profile
-from .market import cached_get, neb_price
+from .market import acurast_price_usd, cached_get, neb_price
 from ..financial_core import evaluate_statement, calculate_net_worth, project_break_even, phone_asset_rows, sum_business_rows
 from ..persisted_income_snapshot import source_income_history, project_history_rows
 from ..manual_income_history import manual_income_for_user
@@ -889,8 +889,15 @@ async def earnings_dashboard(
     bixberry_observation = setting(db, user.id, BIXBERRY_KEY) or {}
     honeygain_saved = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
     honeygain_latest = honeygain_saved.get("latest") if isinstance(honeygain_saved, dict) else None
+    acurast = setting(db, user.id, ACURAST_BALANCE_KEY)
+    if isinstance(acurast, dict):
+        amount = number(acurast.get("balanceAcu"))
+        price = await acurast_price_usd() if amount and amount > 0 else None
+        acurast = {**acurast, "balanceUsd": (
+            number(amount * price) if price is not None else 0 if amount == 0 else None
+        )}
     dashboard["projectObservations"] = {
-        "acurast": setting(db, user.id, ACURAST_BALANCE_KEY),
+        "acurast": acurast,
         "bixberry": {
             "currentBalance": bixberry_observation.get("currentBalance"),
             "lastSyncedAt": bixberry_observation.get("lastSyncedAt"),

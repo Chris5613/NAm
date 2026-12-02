@@ -2,8 +2,9 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { formatCurrency } from "@/lib/yieldFarmingAccounting";
 
-export default function AcurastCard({ balance, logo, onLogoChange }) {
+export default function AcurastCard({ balance, balanceUsd, logo, onLogoChange }) {
   const [expanded, setExpanded] = useState(false);
   const amount = Number.isFinite(balance)
     ? `${balance.toLocaleString("en-US", { maximumFractionDigits: 12 })} ACU`
@@ -16,7 +17,9 @@ export default function AcurastCard({ balance, logo, onLogoChange }) {
           className="flex min-w-0 flex-1 items-start gap-2 text-left">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[12px] font-semibold">Acurast</div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{amount}</div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">
+              {Number.isFinite(balanceUsd) ? formatCurrency(balanceUsd) : "—"}
+            </div>
           </div>
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </button>

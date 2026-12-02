@@ -17,7 +17,7 @@ export default function BixberryCard({ tracker, logo, onLogoChange, todayUsd }) 
   }, []);
   const stamp = Date.parse(tracker?.lastSyncedAt);
   const connected = Number.isFinite(stamp) && clock - stamp < 5 * 60 * 1000;
-  const balance = tracker?.currentBalance == null ? "—" : "$" + Number(tracker.currentBalance).toFixed(4);
+  const balance = tracker?.currentBalance == null ? "—" : "$" + Number(tracker.currentBalance).toFixed(2);
   async function pair() {
     if (!window.confirm("Generate a new bridge key? This replaces any previously paired Bixberry bridge.")) return;
     setBusy(true);

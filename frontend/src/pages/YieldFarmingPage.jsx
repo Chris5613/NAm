@@ -738,7 +738,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     useMemo(
       () => {
         const items = [
-          { type: "acurast", key: "acurast-project", amount: Number.NEGATIVE_INFINITY },
+          { type: "acurast", key: "acurast-project", amount: acurast?.balanceUsd ?? Number.NEGATIVE_INFINITY },
           { type: "bixberry", key: "bixberry-project", amount: Number(bixberryTracker?.currentBalance) || 0 },
           ...projectCards.map(
             (
@@ -825,6 +825,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       },
 [
   projectCards,
+  acurast?.balanceUsd,
   bixberryTracker,
   rollerCoinStats,
   saladStats,
@@ -2203,7 +2204,7 @@ if (item.type === "rentals") return (
   />
 );
 if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} />;
-if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} />;
+if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} />;
 
 if (
   item.type ===

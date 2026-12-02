@@ -6,8 +6,8 @@ let running = false;
 
 function readHubBalance() {
   if (location.origin !== "https://hub.acurast.com" ||
-      !["/dashboard", "/balances"].includes(location.pathname)) return null;
-  const text = element => (element?.innerText || "").trim();
+      !["/dashboard", "/dashboard/"].includes(location.pathname)) return null;
+  const text = element => (element?.innerText || "").replace(/\s+/g, " ").trim();
   const visible = element => element.getClientRects().length > 0;
   if ([...document.querySelectorAll("button")]
       .some(button => visible(button) && /^Acurast Canary$/i.test(text(button)))) return null;
@@ -15,38 +15,22 @@ function readHubBalance() {
   const separators = new Intl.NumberFormat(document.documentElement.lang || "en").formatToParts(12345.67);
   const group = separators.find(part => part.type === "group")?.value;
   const decimal = separators.find(part => part.type === "decimal")?.value || ".";
-  function parse(value, allowBare) {
-    const hasUnit = /\s+ACU$/i.test(value);
-    if (!hasUnit && !allowBare) return null;
-    let normalized = value.replace(/\s+ACU$/i, "").trim();
-    if (group) normalized = normalized.replaceAll(group, "");
+  function parse(value) {
+    let normalized = value.trim();
+    if (group) normalized = normalized.replaceAll(group.trim() ? group : " ", "");
     if (decimal !== ".") normalized = normalized.replace(decimal, ".");
     if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
     const amount = Number(normalized);
     return Number.isFinite(amount) && amount >= 0 ? amount : null;
   }
 
-  function amounts(scope, allowBare = false) {
-    const values = text(scope).split(/\r?\n/)
-      .map(line => parse(line, allowBare)).filter(value => value !== null);
-    return [...new Set(values)];
-  }
-
-  const headings = [...document.querySelectorAll("h1,h2,h3,h4,[role=heading]")];
-  const native = headings.find(element => visible(element) && /^Acurast Balance$/i.test(text(element)));
-  if (!native) return null;
-
-  for (let scope = native.parentElement, depth = 0; scope && depth < 5; scope = scope.parentElement, depth++) {
-    if (/EVM Chain Balances|Rebellion MIST|Connect your wallet to view/i.test(text(scope))) break;
-    const labels = scope.querySelectorAll("span, p, dt, label, div");
-    for (const label of labels) {
-      if (!visible(label) || !/^(available|free|transferable)( balance)?$/i.test(text(label))) continue;
-      const values = amounts(label.parentElement, true);
-      if (values.length === 1) return values[0];
+  const labels = document.querySelectorAll("h1,h2,h3,h4,[role=heading],span,p,div,dt,label");
+  for (const label of labels) {
+    if (!/^Acurast\s+Balance$/i.test(label.textContent.trim()) || !visible(label)) continue;
+    for (let scope = label.parentElement, depth = 0; scope && depth < 5; scope = scope.parentElement, depth++) {
+      const match = text(scope).match(/^Acurast Balance\s+([\d., ]+?)\s*ACU\b/i);
+      if (match) return parse(match[1]);
     }
-    const values = amounts(scope);
-    if (values.length === 1) return values[0];
-    if (values.length > 1) return null;
   }
   return null;
 }
@@ -110,9 +94,6 @@ async function syncBalance() {
       if (tab.status === "complete") {
         balanceAcu = await runInTab(hubTab, readHubBalance);
         if (Number.isFinite(balanceAcu)) break;
-        if (attempt >= 5 && tab.url?.startsWith(HUB + "/dashboard")) {
-          await chrome.tabs.update(hubTab, { url: HUB + "/balances" });
-        }
       }
       await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
     }
