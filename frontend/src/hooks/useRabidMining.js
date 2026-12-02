@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fetchWithCors } from "@/lib/cors-proxy";
 
 const pool = "https://pool.rabidmining.com/api/pool";
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -7,17 +8,6 @@ async function read(url, signal) {
   const result = await fetch(url, { signal });
   if (!result.ok) throw new Error("Pool request failed");
   return result.json();
-}
-
-// Independent market quote for the exact Neural Engine Byte asset, not a
-// ticker-only lookup. Reject stale quotes and never hard-code a USD price.
-export function nebMarketQuote(payload, now = Date.now()) {
-  const quote = payload?.coins?.["coingecko:neural-engine-byte"];
-  const price = quote?.price;
-  const age = now - Number(quote?.timestamp) * 1000;
-  return typeof price === "number" && Number.isFinite(price) && price > 0 &&
-    Number.isFinite(age) && age >= -60000 && age <= 15 * 60000
-    ? { price, timestamp: quote.timestamp } : null;
 }
 
 export function miningReading(coin, miner, config, today) {
@@ -67,15 +57,14 @@ export function useRabidMining(nebAddress, prlAddress, today) {
           const [miner, pricing] = await Promise.all([
             read(base + "/miner/" + encodeURIComponent(address), signal),
             coin === "neb"
-              ? read("https://coins.llama.fi/prices/current/coingecko:neural-engine-byte?searchWidth=15m", signal)
-                .then(value => nebMarketQuote(value)).catch(() => null)
+              ? fetchWithCors("/neb-price", { signal }).then(value => value?.quote).catch(() => null)
               : read(base + "/summary", signal).catch(() => null),
           ]);
           const config = coin === "neb" ? {
             neb_usd: pricing?.price,
-            priceSource: "CoinGecko via DefiLlama",
+            priceSource: pricing?.source,
             priceTimestamp: pricing?.timestamp,
-            price_note: pricing ? "NEB valued at recent market quote" : "Live NEB price unavailable",
+            price_note: pricing ? `Live NEB price via ${pricing.source}` : "Live NEB price unavailable",
           } : pricing?.config;
           return miningReading(coin, miner, config, today);
         } catch {

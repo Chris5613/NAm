@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 import json
 import logging
+from math import isfinite
 import os
 import time
 import urllib.error
@@ -74,6 +75,45 @@ async def cached_get(
     task = asyncio.create_task(run())
     _inflight_gets[cache_key] = task
     return await task
+
+
+@router.get("/neb-price")
+async def neb_price(user: User = Depends(current_user)) -> dict:
+    """Select the freshest USD quote for Neural Engine Byte."""
+    async def coingecko():
+        data = await cached_get(
+            "neb-price:coingecko",
+            "https://api.coingecko.com/api/v3/simple/price"
+            "?ids=neural-engine-byte&vs_currencies=usd&include_last_updated_at=true",
+            {},
+        )
+        quote = data["neural-engine-byte"]
+        return quote["usd"], quote["last_updated_at"], "CoinGecko"
+
+    async def coinpaprika():
+        data = await cached_get(
+            "neb-price:coinpaprika",
+            "https://api.coinpaprika.com/v1/tickers/neb-neural-engine-byte",
+            {},
+        )
+        updated = datetime.fromisoformat(data["last_updated"].replace("Z", "+00:00"))
+        return data["quotes"]["USD"]["price"], int(updated.timestamp()), "CoinPaprika"
+
+    async def read_quote(fetch_quote):
+        try:
+            price, timestamp, source = await fetch_quote()
+            age = time.time() - timestamp
+            if type(price) in (int, float) and isfinite(price) and price > 0 and -60 <= age <= 900:
+                return {"price": price, "timestamp": timestamp, "source": source}
+        except (HTTPException, AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            pass
+        return None
+
+    # Give either provider a chance to answer without waiting for a stalled feed.
+    tasks = [asyncio.create_task(read_quote(provider)) for provider in (coingecko, coinpaprika)]
+    done, _ = await asyncio.wait(tasks, timeout=5)
+    quotes = [task.result() for task in tasks if task in done]
+    return {"quote": max(filter(None, quotes), key=lambda quote: quote["timestamp"], default=None)}
 
 
 def _parse_vanguard_schedule(pdf: bytes, year: int) -> list[dict[str, str]]:

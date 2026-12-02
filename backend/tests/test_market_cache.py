@@ -1,8 +1,10 @@
 """Market GET requests are bounded and coalesced."""
 import asyncio
+from datetime import datetime, timezone
 import time
 import unittest
 from unittest.mock import patch
+from fastapi import HTTPException
 
 from backend.routers import market
 
@@ -46,6 +48,25 @@ class MarketCacheTests(unittest.TestCase):
         for i in range(market.CACHE_MAX_ENTRIES + 30):
             market.cache_result(str(i), i)
         self.assertEqual(len(market._cache), market.CACHE_MAX_ENTRIES)
+
+    def test_neb_price_selects_freshest_quote_and_falls_back(self):
+        now = int(time.time())
+        gecko = {"neural-engine-byte": {"usd": 0.20, "last_updated_at": now - 60}}
+        paprika = {"quotes": {"USD": {"price": 0.19}},
+                   "last_updated": datetime.fromtimestamp(now - 5, timezone.utc).isoformat()}
+        with patch.object(market, "cached_get", side_effect=[gecko, paprika]) as get:
+            quote = asyncio.run(market.neb_price())["quote"]
+            self.assertEqual(get.await_count, 2)
+        self.assertEqual(quote, {"source": "CoinPaprika", "price": 0.19, "timestamp": now - 5})
+
+        with patch.object(market, "cached_get", side_effect=[gecko, HTTPException(503)]):
+            quote = asyncio.run(market.neb_price())["quote"]
+        self.assertEqual(quote["source"], "CoinGecko")
+
+    def test_neb_price_rejects_stale_and_wrong_asset_quotes(self):
+        gecko = {"neural-engine-byte": {"usd": 0.20, "last_updated_at": int(time.time()) - 901}}
+        with patch.object(market, "cached_get", side_effect=[gecko, {}]):
+            self.assertIsNone(asyncio.run(market.neb_price())["quote"])
 
 
 if __name__ == "__main__":
