@@ -22,15 +22,15 @@ class FakeDb:
 
 
 class RouteAccountingTests(unittest.TestCase):
-    def test_neb_holding_uses_the_pool_balance_and_current_quote(self):
+    def test_neb_holding_uses_paid_amount_and_current_quote(self):
         with patch.object(project_tracking, "private_accounting_profile",
                           return_value={"rabidNebAddress": "configured-neb-test-address"}), \
              patch.object(project_tracking, "rabid_neb_miner", return_value={
-                 "known": True, "balance_planck": 250_000_000, "paid_planck": 900_000_000,
+                 "known": True, "balance_planck": 250_000_000, "paid_planck": 450_000_000,
              }), \
              patch.object(project_tracking, "neb_price", return_value={"quote": {"price": 0.20}}):
             holding = asyncio.run(project_tracking.neb_holding(None))
-        self.assertEqual(holding, {"quantity": 2.5, "valueUsd": 0.5})
+        self.assertEqual(holding, {"quantity": 4.5, "valueUsd": 0.9})
 
     def test_unknown_neb_pool_balance_stays_unknown(self):
         with patch.object(project_tracking, "private_accounting_profile",

@@ -94,8 +94,8 @@ async def neb_holding(user):
     if not address:
         return None
     miner, price = await asyncio.gather(rabid_neb_miner(address), neb_price(user))
-    # Match Passive Income's Owed balance. Paid is cumulative payout history.
-    planck = miner.get("balance_planck") if miner and miner.get("known") else None
+    # Use Passive Income's cumulative Paid amount for the NEB asset.
+    planck = miner.get("paid_planck") if miner and miner.get("known") else None
     quantity = planck / 100_000_000 if type(planck) is int and planck >= 0 else None
     quote = price.get("quote")
     value = quantity * quote["price"] if quantity is not None and quote else (

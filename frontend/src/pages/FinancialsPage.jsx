@@ -117,7 +117,7 @@ export default function FinancialsPage() {
   const [month, setMonth] = useState(getCurrentMonthKey);
   const [records, setRecords] = useState(() => readJson(RECORDS_KEY, {}));
   const [journal, setJournal] = useState(() => readJson(JOURNAL_KEY, []));
-  const { live, nebHolding, error: liveError, unauthorized: liveUnauthorized } = useBackendFinancialLiveBalances();
+  const { live, error: liveError, unauthorized: liveUnauthorized } = useBackendFinancialLiveBalances();
   const [hardwareDevices, setHardwareDevices] = useState(readHardwareRegister);
   const [businessPhones, setBusinessPhones] = useState(readUnetworkPhones);
   const [phoneInventory, setPhoneInventory] = useState(readPhoneInventory);
@@ -774,9 +774,7 @@ export default function FinancialsPage() {
                       className="max-w-full text-left text-inherit hover:text-sky-300 hover:underline focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400">
                       {balanceDisplayName(row,accountLabels)}
                     </button>
-                  )}{row.unverifiedOpening ? <span className="ml-2 text-xs text-amber-300">(opening unknown)</span> : null}
-                  {row.id === "project:neb" && month === getCurrentMonthKey() && Number.isFinite(nebHolding?.quantity) && !protectedMonth(month) &&
-                    <span className="ml-2 text-xs text-muted-foreground">{nebHolding.quantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} NEB</span>}</td>
+                  )}{row.unverifiedOpening ? <span className="ml-2 text-xs text-amber-300">(opening unknown)</span> : null}</td>
                 <td className="py-2.5 text-right tabular-nums">{money(row.start)}</td>
                 <td className={`py-2.5 text-right tabular-nums ${row.start !== null && row.end !== null && row.end < row.start ? "text-rose-400" : "text-emerald-400"}`}>{row.start === null || row.end === null ? (row.journalChange != null ? signed(row.journalChange) : "$0.00") : signed(rounded(row.end-row.start))}</td>
                 <td className="py-2.5 text-right font-semibold tabular-nums">{row.id === "project:neb" && row.end == null ? "—" : money(row.end)}</td>

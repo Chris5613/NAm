@@ -15,7 +15,6 @@ export function useBackendFinancialLiveBalances() {
   return {
     ...state,
     live: state.data?.live || null,
-    nebHolding: state.data?.nebHolding ?? null,
     observedMonth: state.data?.month,
   };
 }
