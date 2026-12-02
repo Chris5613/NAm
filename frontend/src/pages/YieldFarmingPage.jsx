@@ -1344,10 +1344,10 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     return { ...day, value: earnings +
       (honeygainObservedDailyUsd(backendEarnings, day.key) ?? 0) };
   });
-  const todayBreakdown = Object.entries({ Kryptex: 0, ...displayDailySourceTotals })
+  const todayBreakdown = Object.entries({ Kryptex: null, ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
       (name === "Kryptex" || Number(amount) !== 0))
-    .map(([name, amount]) => ({ name, amount: Number(amount) || 0 }))
+    .map(([name, amount]) => ({ name, amount: amount == null ? null : Number(amount) || 0 }))
     .sort((a, b) => b.amount - a.amount);
   const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);
   const todayEarningsLabel = visibleEarningsTotal == null ? "—" : formatCurrency(visibleEarningsTotal);
@@ -2125,7 +2125,7 @@ const summary =
                 {todayBreakdownWithHoneygain.map(source => (
                   <div key={source.name} className="flex items-center justify-between gap-3 text-xs">
                     <span className="min-w-0 truncate text-muted-foreground">{source.name}</span>
-                    <span className={`shrink-0 font-semibold tabular-nums ${source.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}>{source.precision != null ? "$" + source.amount.toFixed(source.precision) : formatCurrency(source.amount)}</span>
+                    <span className={`shrink-0 font-semibold tabular-nums ${source.amount == null ? "text-muted-foreground" : source.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}>{source.amount == null ? "Awaiting sync" : source.precision != null ? "$" + source.amount.toFixed(source.precision) : formatCurrency(source.amount)}</span>
                   </div>
                 ))}
 

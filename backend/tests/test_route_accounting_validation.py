@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 from backend.routers import project_tracking
@@ -22,6 +22,38 @@ class FakeDb:
 
 
 class RouteAccountingTests(unittest.TestCase):
+    def test_chart_only_kryptex_sync_preserves_machine_telemetry(self):
+        from backend.earnings_dashboard import provider_entries
+
+        user = SimpleNamespace(id=1)
+        db = Mock()
+        store = {}
+        day = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+
+        def write_setting(_db, _user_id, key, value):
+            store[key] = value
+
+        with patch.object(project_tracking, "setting", side_effect=lambda _, uid, key: store.get(key)), \
+             patch.object(project_tracking, "save_setting", side_effect=write_setting):
+            first = asyncio.run(project_tracking.receive_kryptex_machine(
+                {"machine": {"id": "rig"},
+                 "status": {"balance_usd": 25, "profitability_usd_day": 3}},
+                user, db,
+            ))
+            original_machines = store[project_tracking.KRYPTEX_MACHINES_KEY]
+            result = asyncio.run(project_tracking.receive_kryptex_machine(
+                {"machine": {"id": "browser"}, "status": None,
+                 "earnings": {"daily_sats": {day: 2000}, "daily_usd": {day: 1.8}}},
+                user, db,
+            ))
+
+        self.assertEqual(result["status"], first["status"])
+        self.assertEqual(result["machine_count"], 1)
+        self.assertIs(store[project_tracking.KRYPTEX_MACHINES_KEY], original_machines)
+        self.assertEqual(result["tracker"]["lastSyncedAt"], first["tracker"]["lastSyncedAt"])
+        daily = provider_entries(day, {}, {"Kryptex": result["tracker"]})
+        self.assertEqual(daily["sources"]["Kryptex"], 1.8)
+
     def test_daily_earnings_preserve_raw_downward_correction(self):
         user = SimpleNamespace(id=1)
         db = FakeDb()

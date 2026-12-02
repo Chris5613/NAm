@@ -273,41 +273,49 @@ def _kryptex_aggregate(saved: Any, now: datetime) -> dict:
 async def receive_kryptex_machine(
     payload: dict, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict:
-    """Atomically upsert one mining PC and return the server-wide aggregate."""
+    """Merge an earnings chart, a mining PC snapshot, or both."""
     now = datetime.now(timezone.utc)
-    machine_id, record, account_status = _kryptex_machine_record(payload, now)
+    earnings = payload.get("earnings")
+    earnings = earnings if isinstance(earnings, dict) else {}
+    status = payload.get("status")
+    if status is None and not any(
+        isinstance(earnings.get(key), dict) and earnings[key]
+        for key in ("daily_sats", "daily_usd")
+    ):
+        raise HTTPException(status_code=422, detail="Kryptex status or earnings are required.")
 
-    # Multiple PCs can report at the same time. Serialize the read/merge/write
-    # so one machine can never overwrite the other machine's snapshot.
+    # Serialize updates to the machine snapshots and the account earnings.
     db.scalar(select(User).where(User.id == user.id).with_for_update())
     saved = setting(db, user.id, KRYPTEX_MACHINES_KEY)
     saved = saved if isinstance(saved, dict) else {}
-    existing = saved.get("machines") if isinstance(saved.get("machines"), dict) else {}
-    machines = dict(existing)
-    machines[machine_id] = record
+    if status is not None:
+        machine_id, record, account_status = _kryptex_machine_record(payload, now)
+        existing = saved.get("machines") if isinstance(saved.get("machines"), dict) else {}
+        machines = dict(existing)
+        machines[machine_id] = record
 
-    # Bound durable telemetry while keeping a useful offline history.
-    retained = {}
-    for key, value in machines.items():
-        if not isinstance(value, dict):
-            continue
-        seen = timestamp(value.get("serverReceivedAt"))
-        if seen is not None and 0 <= (now - seen).total_seconds() <= KRYPTEX_MACHINE_RETENTION_SECONDS:
-            retained[str(key)] = value
-    if len(retained) > 32:
-        retained = dict(sorted(
-            retained.items(),
-            key=lambda item: str(item[1].get("serverReceivedAt") or ""),
-            reverse=True,
-        )[:32])
+        # Bound durable telemetry while keeping a useful offline history.
+        retained = {}
+        for key, value in machines.items():
+            if not isinstance(value, dict):
+                continue
+            seen = timestamp(value.get("serverReceivedAt"))
+            if seen is not None and 0 <= (now - seen).total_seconds() <= KRYPTEX_MACHINE_RETENTION_SECONDS:
+                retained[str(key)] = value
+        if len(retained) > 32:
+            retained = dict(sorted(
+                retained.items(),
+                key=lambda item: str(item[1].get("serverReceivedAt") or ""),
+                reverse=True,
+            )[:32])
 
-    next_saved = {
-        "machines": retained,
-        "latestAccountStatus": account_status,
-        "updatedAt": now.isoformat(),
-    }
-    save_setting(db, user.id, KRYPTEX_MACHINES_KEY, next_saved)
-    aggregate = _kryptex_aggregate(next_saved, now)
+        saved = {
+            "machines": retained,
+            "latestAccountStatus": account_status,
+            "updatedAt": now.isoformat(),
+        }
+        save_setting(db, user.id, KRYPTEX_MACHINES_KEY, saved)
+    aggregate = _kryptex_aggregate(saved, now)
 
     # Preserve dated earnings/account history, but make live machine telemetry
     # server-owned so every browser receives exactly the same combined rate.
@@ -316,7 +324,6 @@ async def receive_kryptex_machine(
 
     # The account earnings chart is account-wide, not machine-specific. Merge
     # it here under the same lock so PC 1 and PC 2 cannot race tracker history.
-    earnings = payload.get("earnings") if isinstance(payload.get("earnings"), dict) else {}
     # Dated satoshi observations are retained even when BTC conversion is
     # missing. Only positive confirmed daily USD rewards count as income.
     # Existing records never decrease when BTC/USD falls.
@@ -335,18 +342,19 @@ async def receive_kryptex_machine(
         tracker["kryptexMiningSatsDaily"] = sats_history
     reward_reconciliation = reconcile_kryptex_rewards(tracker, earnings, now)
 
-    tracker.update({
-        "initialized": True,
-        "currentBalance": aggregate["status"]["balance_usd"],
-        "lastBalance": aggregate["status"]["balance_usd"],
-        "withdrawableUsd": aggregate["status"]["withdrawable_usd"],
-        "profitabilityUsdDay": aggregate["status"]["profitability_usd_day"],
-        "miners": aggregate["status"]["miners"],
-        "activeMachineCount": aggregate["machine_count"],
-        "reachable": aggregate["machine_count"] > 0,
-        "lastSyncedAt": now.isoformat(),
-        **reward_reconciliation,
-    })
+    tracker.update(reward_reconciliation)
+    if status is not None:
+        tracker.update({
+            "initialized": True,
+            "currentBalance": aggregate["status"]["balance_usd"],
+            "lastBalance": aggregate["status"]["balance_usd"],
+            "withdrawableUsd": aggregate["status"]["withdrawable_usd"],
+            "profitabilityUsdDay": aggregate["status"]["profitability_usd_day"],
+            "miners": aggregate["status"]["miners"],
+            "activeMachineCount": aggregate["machine_count"],
+            "reachable": aggregate["machine_count"] > 0,
+            "lastSyncedAt": now.isoformat(),
+        })
     save_setting(db, user.id, KRYPTEX_TRACKER_KEY, tracker)
     db.commit()
     return {**aggregate, "tracker": tracker}

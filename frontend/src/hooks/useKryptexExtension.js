@@ -156,6 +156,13 @@ export function useKryptexExtension() {
   const [kryptexMessage, setKryptexMessage] = useState("");
 
   const importKryptexPayload = useCallback(payload => {
+    // The backend accepts account chart observations independently of local telemetry.
+    if (payload?.machine?.id) {
+      setKryptexConnected(true);
+      setKryptexMessage(kryptexStatusMessage(payload));
+      return;
+    }
+
     // v1.4.10+ sends per-PC telemetry as local_status; retain status support
     // for older extension builds.
     const status = payload?.local_status || payload?.status || {};
@@ -166,13 +173,6 @@ export function useKryptexExtension() {
 
     if (!Number.isFinite(currentBalance) || currentBalance < 0) {
       setKryptexMessage("Kryptex returned an invalid balance.");
-      return;
-    }
-
-    // v1.4+ machine payloads are persisted and merged by the backend.
-    if (payload?.machine?.id) {
-      setKryptexConnected(true);
-      setKryptexMessage(kryptexStatusMessage(payload));
       return;
     }
 

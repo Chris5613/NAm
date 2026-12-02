@@ -77,10 +77,26 @@ export async function applyKryptexExtensionPayload(payload) {
     last_payload: payload,
   });
 
+  if (state.auto_sync_enabled === false) {
+    return { applied: false, reason: "auto_sync_off" };
+  }
+
   const machineKey = String(payload.machine?.id || "legacy");
   const earnings = payload.earnings || {};
+  // The account chart can sync from a browser without Kryptex Desktop.
+  const hasEarnings = Object.keys(earnings.daily_sats || {}).length > 0 ||
+    Object.keys(earnings.daily_usd || {}).length > 0;
+  const config = storage.getKryptexConfig();
+  const status = [payload.local_status, payload.status]
+    .find(value => value && typeof value === "object");
+  const machineStatus = config?.enabled && payload.reachable !== false && status
+    ? status
+    : null;
+  if (!machineStatus && !hasEarnings) {
+    return { applied: false, reason: config?.enabled ? "no_observation" : "tracking_disabled" };
+  }
   const signature = JSON.stringify([
-    syncedAt, payload.reachable, earnings.captured_at || null,
+    machineStatus ? syncedAt : null, earnings.captured_at || null,
     earnings.daily_sats || {}, earnings.daily_usd || {},
     earnings.worker_chart || null,
   ]);
@@ -88,26 +104,7 @@ export async function applyKryptexExtensionPayload(payload) {
     return { applied: false, reason: "already_applied" };
   }
 
-  const config = storage.getKryptexConfig();
-  if (!config?.enabled) {
-    return { applied: false, reason: "tracking_disabled" };
-  }
-  if (state.auto_sync_enabled === false) {
-    return { applied: false, reason: "auto_sync_off" };
-  }
-
   try {
-    // Current Kryptex extension builds expose local machine telemetry as
-    // `local_status` so it cannot be confused with account-wide earnings.
-    // Older builds used `status`; accept both formats while always sending
-    // the backend its canonical `status` field.
-    const machineStatus =
-      payload.local_status && typeof payload.local_status === "object"
-        ? payload.local_status
-        : payload.status && typeof payload.status === "object"
-          ? payload.status
-          : null;
-
     const result = await api.post("/api/project-tracking/kryptex/machine", {
       machine: payload.machine || null,
       status: machineStatus,
