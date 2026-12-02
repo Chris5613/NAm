@@ -72,6 +72,7 @@ def financial_balance_rows(month, records, live, devices, current_month):
         key = asset_key(name)
         if key and key not in candidates:
             candidates[key] = name
+    first_month = {"bixberry": "2026-11", "honeygain": "2026-11", "neb": "2026-12"}
     for key, name in candidates.items():
         # Retired Grass, Rate X, and Rentals are not current Financials Balance Sheet assets.
         # Preserve previously locked historical months and the project feed;
@@ -85,13 +86,9 @@ def financial_balance_rows(month, records, live, devices, current_month):
         start = maybe_number(row.get("start"))
         if start is None and not current.get("locked"):
             start = maybe_number(old.get("end"))
-        # November 2026 provider inceptions: Bixberry and Honeygain have
-        # their first recorded activity in November, with no prior-month
-        # balance. This is a display opening for the inception month only;
-        # never overwrite explicit starts, prior closes, or locked months.
-        if (start is None and key in ("bixberry", "honeygain")
-                and month == "2026-11" and not current.get("locked")
-                and not any(asset_key(prior_row.get("name")) == key for prior_row in prior)):
+        # Confirmed zero openings apply to the first tracked month only.
+        if (start is None and month == first_month.get(key)
+                and not current.get("locked") and (key == "neb" or not old)):
             start = 0.0
         end = (maybe_number(live.get(key)) if month == current_month and
                maybe_number(live.get(key)) is not None else

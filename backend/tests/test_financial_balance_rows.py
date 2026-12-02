@@ -3,6 +3,20 @@ import unittest
 from backend.financial_balance_rows import (
     financial_balance_rows, with_journal_equipment, archive_month_end_assets,
 )
+
+
+class NebOpeningBalanceTests(unittest.TestCase):
+    def test_confirmed_zero_opening_is_only_used_for_neb_in_december(self):
+        def neb_row(month, records):
+            rows = financial_balance_rows(month, records, {"neb": 0.84}, [], month)
+            return next(row for row in rows if row["id"] == "project:neb")
+
+        row = neb_row("2026-12", {})
+        self.assertEqual(row["start"], 0)
+        self.assertEqual(row["end"] - row["start"], 0.84)
+        self.assertIsNone(neb_row("2027-01", {})["start"])
+        recorded = {"2026-12": {"items": [{"name": "NEB", "start": 0.3}]}}
+        self.assertEqual(neb_row("2026-12", recorded)["start"], 0.3)
 from backend.financial_core import phone_asset_rows
 
 
