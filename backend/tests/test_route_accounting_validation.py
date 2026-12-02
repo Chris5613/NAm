@@ -22,6 +22,24 @@ class FakeDb:
 
 
 class RouteAccountingTests(unittest.TestCase):
+    def test_live_neb_uses_todays_pacific_credits_when_prl_is_unavailable(self):
+        credits = [
+            {"found_unix": datetime.fromisoformat("2026-12-02T07:59:59+00:00").timestamp(),
+             "amount_planck": 300_000_000},
+            {"found_unix": datetime.fromisoformat("2026-12-02T08:00:00+00:00").timestamp(),
+             "amount_planck": 200_000_000},
+            {"found_unix": datetime.fromisoformat("2026-12-02T09:00:00+00:00").timestamp(),
+             "amount_planck": 100_000_000, "status": "orphan"},
+        ]
+        with patch.object(project_tracking, "private_accounting_profile", return_value={
+            "rabidNebAddress": "neb-test", "rabidPrlAddress": "prl-test",
+        }), patch.object(project_tracking, "rabid_neb_miner", return_value={
+            "known": True, "credits": credits, "paid_planck": 450_000_000,
+        }), patch.object(project_tracking, "read_rabid_pool", return_value=None), \
+             patch.object(project_tracking, "neb_price", return_value={"quote": {"price": .20}}):
+            amount = asyncio.run(project_tracking.rabid_today_usd(None, "2026-12-02"))
+        self.assertEqual(amount, .40)
+
     def test_neb_holding_uses_paid_amount_and_current_quote(self):
         with patch.object(project_tracking, "private_accounting_profile",
                           return_value={"rabidNebAddress": "configured-neb-test-address"}), \

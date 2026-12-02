@@ -36,7 +36,7 @@ def mapping(raw):
     return raw if isinstance(raw, dict) else {}
 
 
-def provider_entries(day, server_record, trackers):
+def provider_entries(day, server_record, trackers, *, neb_today_usd=None):
     """Compute today's providers on the server; label unverifiable legacy rows."""
     previous = mapping(mapping(server_record).get("sources"))
     sources = {}
@@ -53,6 +53,8 @@ def provider_entries(day, server_record, trackers):
             return
         sources[provider] = amount
         provenance[provider] = evidence_type
+
+    overwrite("Neb", neb_today_usd, "live-rabid-pool-rewards")
 
     k = mapping(trackers.get("Kryptex"))
     confirmed = mapping(k.get("kryptexConfirmedDays"))
@@ -123,7 +125,8 @@ def provider_entries(day, server_record, trackers):
     }
 
 
-def build_backend_earnings_dashboard(month, today_key, records, trackers, now=None):
+def build_backend_earnings_dashboard(month, today_key, records, trackers, now=None, *,
+                                    neb_today_usd=None):
     """All chart math, time slicing, current-day/weekly/monthly totals in Python.
 
     Returned months include null for missing/unrecorded days. Never use
@@ -143,7 +146,10 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         if day in cache:
             return cache[day]
         record = mapping(records.get(day))
-        computed = provider_entries(day, record, trackers)
+        computed = provider_entries(
+            day, record, trackers,
+            neb_today_usd=neb_today_usd if day == today_key else None,
+        )
         recorded = day in records or bool(computed["sources"])
         result = {
             "key": day,

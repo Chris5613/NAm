@@ -1346,7 +1346,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   });
   const todayBreakdown = Object.entries({ Kryptex: null, ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
-      (name === "Kryptex" || Number(amount) !== 0))
+      (name === "Kryptex" || name === "Neb" || Number(amount) !== 0))
     .map(([name, amount]) => ({ name, amount: amount == null ? null : Number(amount) || 0 }))
     .sort((a, b) => b.amount - a.amount);
   const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);

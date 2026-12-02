@@ -68,17 +68,71 @@ KRYPTEX_MACHINE_STALE_SECONDS = 5 * 60
 KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
 
 
-async def rabid_neb_miner(address):
+RABID_POOL_API = "https://pool.rabidmining.com/api/pool/"
+
+
+async def read_rabid_pool(path):
     try:
-        miner = await cached_get(
-            "rabid-neb-miner:" + address,
-            "https://pool.rabidmining.com/api/pool/neb/miner/" + url_quote(address, safe=""),
-            {},
-            timeout=5,
-        )
+        result = await cached_get("rabid:" + path, RABID_POOL_API + path, {}, timeout=5)
     except (HTTPException, ValueError):
         return None
-    return miner if isinstance(miner, dict) else None
+    return result if isinstance(result, dict) else None
+
+
+async def rabid_neb_miner(address):
+    return await read_rabid_pool("neb/miner/" + url_quote(address, safe=""))
+
+
+def rabid_rewards_usd(miner, rewards_key, amount_key, price, day):
+    rewards = miner.get(rewards_key) if miner and miner.get("known") else None
+    if not isinstance(rewards, list):
+        return None
+    start = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("America/Los_Angeles"))
+    start_time, end_time = start.timestamp(), (start + timedelta(days=1)).timestamp()
+    total = 0
+    for reward in rewards:
+        if not isinstance(reward, dict):
+            return None
+        if reward.get("status") in ("orphan", "orphaned", "rejected", "invalid"):
+            continue
+        found = number(reward.get("found_unix"))
+        if not found or found < 0:
+            return None
+        if start_time <= found < end_time:
+            amount = reward.get(amount_key)
+            if type(amount) is not int or amount < 0:
+                return None
+            total += amount
+    if total == 0:
+        return 0
+    price = number(price)
+    return total / 100_000_000 * price if price and price > 0 else None
+
+
+async def rabid_today_usd(user, day):
+    profile = private_accounting_profile()
+    neb_address, prl_address = profile.get("rabidNebAddress"), profile.get("rabidPrlAddress")
+
+    async def neb():
+        miner, price = await asyncio.gather(rabid_neb_miner(neb_address), neb_price(user))
+        return rabid_rewards_usd(
+            miner, "credits", "amount_planck", (price.get("quote") or {}).get("price"), day)
+
+    async def prl():
+        miner, summary = await asyncio.gather(
+            read_rabid_pool("prl/miner/" + url_quote(prl_address, safe="")),
+            read_rabid_pool("prl/summary"),
+        )
+        config = (summary or {}).get("config")
+        price = config.get("prl_usd") if isinstance(config, dict) else None
+        return rabid_rewards_usd(miner, "block_history", "amount_sats", price, day)
+
+    if not neb_address:
+        return await prl() if prl_address else None
+    if not prl_address:
+        return await neb()
+    neb_usd, prl_usd = await asyncio.gather(neb(), prl())
+    return round(neb_usd + (prl_usd or 0), 8) if neb_usd is not None else None
 
 
 @router.get("/rabid-neb")
@@ -508,6 +562,7 @@ async def read_cross_page_integrity(
         source_months.get("months"), daily, trackers,
         current_kryptex_daily=current_daily,
         neb_holding=await neb_holding(user),
+        neb_today_usd=await rabid_today_usd(user, day),
     )
     response.headers["Cache-Control"] = "private, no-store"
     return {**report, "calculatedAt": now.isoformat()}
@@ -801,7 +856,9 @@ async def earnings_dashboard(
             if name != "Stocks"
         }} for day, record in daily.items()}
     dashboard = build_backend_earnings_dashboard(
-        month, today.isoformat(), daily, trackers)
+        month, today.isoformat(), daily, trackers,
+        neb_today_usd=await rabid_today_usd(user, today.isoformat()),
+    )
     # The Bixberry and Honeygain cards use the SAME authenticated, cached
     # dashboard response as other projects. These are saved BALANCE
     # observations, never additional daily/monthly/lifetime earned income.

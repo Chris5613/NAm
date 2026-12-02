@@ -8,6 +8,21 @@ from backend.earnings_dashboard import (
 
 
 class BackendEarningsDashboardTests(unittest.TestCase):
+    def test_live_neb_reprices_today_without_rewriting_recorded_days(self):
+        today = "2026-12-02"
+        records = {
+            "2026-12-01": {"sources": {"Neb": .21}},
+            today: {"sources": {"Neb": .58, "Salad": .25}},
+        }
+        for live in (.42, .77, 0):
+            panel = build_backend_earnings_dashboard(
+                "2026-12", today, records, {}, neb_today_usd=live)
+            self.assertEqual(panel["todaySources"]["Neb"], live)
+            self.assertAlmostEqual(panel["todayTotalUsd"], live + .25)
+            self.assertAlmostEqual(panel["monthTotalUsd"], live + .25 + .21)
+            self.assertEqual(panel["days"][0]["sources"]["Neb"], .21)
+        self.assertEqual(records[today]["sources"]["Neb"], .58)
+
     def test_verified_kryptex_correction_does_not_rewrite_legacy_record(self):
         record = {"sources": {"Kryptex": 12.26862279, "Loopscale": .73005606,
                               "Unetwork": .772215}}
