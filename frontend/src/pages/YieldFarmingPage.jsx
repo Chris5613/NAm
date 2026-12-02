@@ -1029,12 +1029,16 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const coinReadings = [mining.neb, mining.prl];
   const datedAmounts = coinReadings.map(coin => coin?.dailyUsd).filter(Number.isFinite);
   const miningUsd = datedAmounts.length ? datedAmounts.reduce((a, b) => a + b, 0) : null;
-  const balances = coinReadings.map(coin => coin?.owed === 0 ? 0 :
-    coin?.owed > 0 && coin.priceUsd > 0 ? coin.owed * coin.priceUsd : null).filter(Number.isFinite);
-  const miningBalance = balances.length ? balances.reduce((a, b) => a + b, 0) : null;
+  const earnedBalances = coinReadings.map(coin => {
+    if (coin?.paid == null || coin.owed == null) return null;
+    const earned = coin.paid + coin.owed;
+    return earned === 0 ? 0 : coin.priceUsd > 0 ? earned * coin.priceUsd : null;
+  }).filter(Number.isFinite);
+  const miningTotalEarned = earnedBalances.length
+    ? earnedBalances.reduce((total, amount) => total + amount, 0) : null;
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
   if (rabidNebAddress || rabidPrlAddress) {
-    activeProgramCards.push({ type: "neb", key: "mining-project", amount: miningBalance });
+    activeProgramCards.push({ type: "neb", key: "mining-project", amount: miningTotalEarned });
     activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
   }
   const inactiveProgramCards = visibleProgramCards.filter(item => inactiveProjectIds.includes(String(item.key)));
@@ -2194,7 +2198,7 @@ const summary =
 if (item.type === "neb") return (
   <RabidMiningCard key={item.key}
     reading={mining}
-    balanceUsd={miningBalance}
+    totalEarnedUsd={miningTotalEarned}
     dailyUsd={miningUsd}
     logo={projectLogos[item.key]}
     onLogoChange={value => setProjectLogo(item.key, value)}
