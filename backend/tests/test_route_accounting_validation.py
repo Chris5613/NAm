@@ -44,9 +44,10 @@ class RouteAccountingTests(unittest.TestCase):
              patch.object(project_tracking, "neb_price", return_value={"quote": {"price": .20}}):
             inputs = asyncio.run(project_tracking.read_rabid_earnings_inputs(None, "2026-12-02"))
 
-        self.assertEqual(inputs["NEB_PAID"], (471_215_199, .20))
+        self.assertEqual(inputs["2026-12-02"]["NEB_PAID"], (471_215_199, .20))
+        self.assertEqual(inputs["2026-12-01"], {"NEB_PAID": (300_000_000, .20)})
         old = {"NEB": {"units": 173_728_316, "usd": .31}, "PRL": {"units": 10, "usd": .01}}
-        replaced = project_tracking.accrue_rabid_earnings(old, inputs)
+        replaced = project_tracking.accrue_rabid_earnings(old, inputs["2026-12-02"])
         self.assertNotIn("NEB", replaced)
         self.assertAlmostEqual(replaced["NEB_PAID"]["usd"], .942430398)
         self.assertEqual(replaced["PRL"], old["PRL"])
@@ -65,7 +66,7 @@ class RouteAccountingTests(unittest.TestCase):
         with patch.object(project_tracking, "setting", side_effect=lambda _, uid, key: store.get(key)), \
              patch.object(project_tracking, "save_setting", side_effect=write_setting), \
              patch.object(project_tracking, "read_rabid_earnings_inputs") as read:
-            read.return_value = {"NEB_PAID": (200_000_000, .15), "PRL": (100_000_000, .25)}
+            read.return_value = {day: {"NEB_PAID": (200_000_000, .15), "PRL": (100_000_000, .25)}}
             asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
             for inputs in (
                 {"NEB_PAID": (200_000_000, .10), "PRL": (None, None)},
@@ -73,17 +74,44 @@ class RouteAccountingTests(unittest.TestCase):
                 {"NEB_PAID": (100_000_000, .20)},
                 {"NEB_PAID": (300_000_000, None)},
             ):
-                read.return_value = inputs
+                read.return_value = {day: inputs}
                 asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
                 self.assertEqual(store[key]["NEB_PAID"], {"units": 200_000_000, "usd": .30})
                 self.assertEqual(store[key]["PRL"], {"units": 100_000_000, "usd": .25})
 
-            read.return_value = {"NEB_PAID": (300_000_000, .20)}
+            read.return_value = {day: {"NEB_PAID": (300_000_000, .20)}}
             asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
             asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
         self.assertEqual(store[key]["NEB_PAID"], {"units": 300_000_000, "usd": .50})
         self.assertEqual(db.commit.call_count, 2)
 
+
+    def test_rabid_refresh_backfills_yesterday_without_repricing_today(self):
+        user = SimpleNamespace(id=1)
+        today, yesterday = "2026-12-02", "2026-12-01"
+        today_key = project_tracking.RABID_EARNINGS_PREFIX + today
+        yesterday_key = project_tracking.RABID_EARNINGS_PREFIX + yesterday
+        todays_value = {"NEB_PAID": {"units": 471_215_199, "usd": .80}}
+        saved = {today_key: todays_value, yesterday_key: {"NEB": {"units": 50, "usd": .01}}}
+        db = Mock()
+        db.scalar.side_effect = [1, saved[yesterday_key]]
+        inputs = {
+            today: {"NEB_PAID": (471_215_199, .20)},
+            yesterday: {"NEB_PAID": (214_879_269, .20)},
+        }
+
+        with patch.object(project_tracking, "setting", side_effect=lambda _, uid, key: saved.get(key)), \
+             patch.object(project_tracking, "save_setting") as write, \
+             patch.object(project_tracking, "read_rabid_earnings_inputs", return_value=inputs):
+            asyncio.run(project_tracking.refresh_rabid_earnings(user, db, today))
+
+        write.assert_called_once()
+        _, _, saved_key, updated = write.call_args.args
+        self.assertEqual(saved_key, yesterday_key)
+        self.assertNotIn("NEB", updated)
+        self.assertEqual(updated["NEB_PAID"]["units"], 214_879_269)
+        self.assertAlmostEqual(updated["NEB_PAID"]["usd"], .429758538)
+        db.commit.assert_called_once()
 
     def test_acurast_opening_keeps_first_usd_value_while_wallet_card_reprices(self):
         db = Mock()

@@ -116,11 +116,17 @@ def rabid_reward_units(miner, coin, day):
 async def read_rabid_earnings_inputs(user, day):
     profile = private_accounting_profile()
     neb_address, prl_address = profile.get("rabidNebAddress"), profile.get("rabidPrlAddress")
+    yesterday = (datetime.fromisoformat(day) - timedelta(days=1)).date().isoformat()
+    inputs_by_day = {day: {}, yesterday: {}}
 
     async def neb():
         miner, price = await asyncio.gather(rabid_neb_miner(neb_address), neb_price(user))
-        units = rabid_reward_units(miner, "NEB", day)
-        return "NEB_PAID", (units, (price.get("quote") or {}).get("price"))
+        usd_price = (price.get("quote") or {}).get("price")
+        for payout_day in inputs_by_day:
+            units = rabid_reward_units(miner, "NEB", payout_day)
+            # The rolling history may no longer include yesterday's payouts.
+            if payout_day == day or units:
+                inputs_by_day[payout_day]["NEB_PAID"] = (units, usd_price)
 
     async def prl():
         miner, summary = await asyncio.gather(
@@ -130,11 +136,12 @@ async def read_rabid_earnings_inputs(user, day):
         config = (summary or {}).get("config")
         price = config.get("prl_usd") if isinstance(config, dict) else None
         units = rabid_reward_units(miner, "PRL", day)
-        return "PRL", (units, price)
+        inputs_by_day[day]["PRL"] = (units, price)
 
-    return dict(await asyncio.gather(
+    await asyncio.gather(
         *(read() for address, read in ((neb_address, neb), (prl_address, prl)) if address)
-    ))
+    )
+    return inputs_by_day
 
 
 def accrue_rabid_earnings(saved, inputs):
@@ -157,20 +164,27 @@ def accrue_rabid_earnings(saved, inputs):
 
 
 async def refresh_rabid_earnings(user, db, day):
-    inputs = await read_rabid_earnings_inputs(user, day)
-    key = RABID_EARNINGS_PREFIX + day
-    saved = setting(db, user.id, key) or {}
-    if accrue_rabid_earnings(saved, inputs) == saved:
+    inputs_by_day = await read_rabid_earnings_inputs(user, day)
+    changed = {}
+    for payout_day, inputs in inputs_by_day.items():
+        if not inputs:
+            continue
+        key = RABID_EARNINGS_PREFIX + payout_day
+        saved = setting(db, user.id, key) or {}
+        if accrue_rabid_earnings(saved, inputs) != saved:
+            changed[key] = inputs
+    if not changed:
         return
 
     # Concurrent refreshes must only price each increase in credited units once.
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
-    saved = db.scalar(select(Setting.value).where(
-        Setting.user_id == user.id, Setting.key == key,
-    )) or {}
-    updated = accrue_rabid_earnings(saved, inputs)
-    if updated != saved:
-        save_setting(db, user.id, key, updated)
+    for key, inputs in changed.items():
+        saved = db.scalar(select(Setting.value).where(
+            Setting.user_id == user.id, Setting.key == key,
+        )) or {}
+        updated = accrue_rabid_earnings(saved, inputs)
+        if updated != saved:
+            save_setting(db, user.id, key, updated)
     db.commit()
 
 
