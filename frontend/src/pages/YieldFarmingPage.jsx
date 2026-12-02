@@ -1028,7 +1028,9 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const mining = useRabidMining(rabidNebAddress, rabidPrlAddress, todayKey);
   const coinReadings = [mining.neb, mining.prl];
   const datedAmounts = coinReadings.map(coin => coin?.dailyUsd).filter(Number.isFinite);
-  const miningUsd = datedAmounts.length ? datedAmounts.reduce((a, b) => a + b, 0) : null;
+  const nebEarningsUnpriced = mining.neb?.earned > 0 && mining.neb.dailyUsd == null;
+  const miningUsd = datedAmounts.length && !nebEarningsUnpriced
+    ? datedAmounts.reduce((total, amount) => total + amount, 0) : null;
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
   if (rabidNebAddress || rabidPrlAddress) {
     activeProgramCards.push({ type: "neb", key: "mining-project", amount: miningUsd });

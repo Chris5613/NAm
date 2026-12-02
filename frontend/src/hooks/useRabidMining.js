@@ -64,14 +64,19 @@ export function useRabidMining(nebAddress, prlAddress, today) {
         try {
           const base = pool + "/" + coin;
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
-          const [miner, summary, market] = await Promise.all([
+          const [miner, pricing] = await Promise.all([
             read(base + "/miner/" + encodeURIComponent(address), signal),
-            read(base + "/summary", signal).catch(() => null),
-            coin === "neb" ? read("https://coins.llama.fi/prices/current/coingecko:neural-engine-byte?searchWidth=15m", signal).then(value => nebMarketQuote(value)).catch(() => null) : null,
+            coin === "neb"
+              ? read("https://coins.llama.fi/prices/current/coingecko:neural-engine-byte?searchWidth=15m", signal)
+                .then(value => nebMarketQuote(value)).catch(() => null)
+              : read(base + "/summary", signal).catch(() => null),
           ]);
-          const config = market ? { ...summary?.config, neb_usd: market.price,
-            priceSource: "CoinGecko via DefiLlama", priceTimestamp: market.timestamp,
-            price_note: "NEB valued at recent market quote" } : summary?.config;
+          const config = coin === "neb" ? {
+            neb_usd: pricing?.price,
+            priceSource: "CoinGecko via DefiLlama",
+            priceTimestamp: pricing?.timestamp,
+            price_note: pricing ? "NEB valued at recent market quote" : "Live NEB price unavailable",
+          } : pricing?.config;
           return miningReading(coin, miner, config, today);
         } catch {
           return null;
