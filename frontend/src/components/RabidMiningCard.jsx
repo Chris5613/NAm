@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 
 const quantity = value => value == null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 8 });
 
-export default function RabidMiningCard({ reading, dailyUsd, totalEarnedUsd, logo, onLogoChange }) {
+export default function RabidMiningCard({ reading, dailyUsd, logo, onLogoChange }) {
   const [expanded, setExpanded] = useState(false);
   const amount = dailyUsd == null ? "—" : "$" + dailyUsd.toFixed(2);
   const tracked = Boolean(reading.neb && reading.prl);
@@ -23,7 +23,7 @@ export default function RabidMiningCard({ reading, dailyUsd, totalEarnedUsd, log
               <span className="min-w-0 truncate text-[12px] font-semibold">Neb</span>
               <span className={`shrink-0 text-[9px] ${tracked ? "text-emerald-400" : "text-amber-300"}`}>● {status}</span>
             </div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums" title="Total earned from Rabid Pool (paid + owed)">{totalEarnedUsd == null ? "—" : "$" + totalEarnedUsd.toFixed(2)}</div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums" title="Estimated earnings today">{amount}</div>
           </div>
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </button>
