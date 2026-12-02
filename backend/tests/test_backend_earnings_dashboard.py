@@ -29,6 +29,23 @@ class BackendEarningsDashboardTests(unittest.TestCase):
         self.assertAlmostEqual(next_day["yesterdayTotalUsd"], .67)
         self.assertAlmostEqual(next_day["monthTotalUsd"], .88)
 
+    def test_acurast_opening_contributes_only_on_its_recorded_day(self):
+        day = "2026-12-02"
+        daily = {day: {"sources": {"Neb": .31}}}
+        opening = {"date": day, "amountUsd": .458}
+        panel = build_backend_earnings_dashboard(
+            "2026-12", day, daily, {}, acurast_opening=opening,
+        )
+        self.assertEqual(panel["todaySources"], {"Neb": .31, "Acurast": .458})
+        self.assertEqual(panel["todayTotalUsd"], .768)
+
+        after_rollover = build_backend_earnings_dashboard(
+            "2026-12", "2026-12-03", daily, {}, acurast_opening=opening,
+        )
+        self.assertNotIn("Acurast", after_rollover["todaySources"])
+        self.assertEqual(after_rollover["yesterdayTotalUsd"], .768)
+        self.assertEqual(after_rollover["monthTotalUsd"], .768)
+
     def test_verified_kryptex_correction_does_not_rewrite_legacy_record(self):
         record = {"sources": {"Kryptex": 12.26862279, "Loopscale": .73005606,
                               "Unetwork": .772215}}

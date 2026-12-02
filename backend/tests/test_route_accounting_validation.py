@@ -76,6 +76,32 @@ class RouteAccountingTests(unittest.TestCase):
         self.assertEqual(db.commit.call_count, 2)
 
 
+    def test_acurast_opening_keeps_first_usd_value_while_wallet_card_reprices(self):
+        db = Mock()
+        db.scalar.return_value = None
+        balance_key = project_tracking.ACURAST_BALANCE_KEY
+        opening_key = project_tracking.ACURAST_OPENING_KEY
+        saved = {balance_key: {"balanceAcu": 2.29}}
+
+        def write_setting(_db, _uid, key, value):
+            saved[key] = value
+
+        with patch.object(project_tracking, "setting", side_effect=lambda _, uid, key: saved.get(key)), \
+             patch.object(project_tracking, "save_setting", side_effect=write_setting), \
+             patch.object(project_tracking, "acurast_price_usd", side_effect=[None, .20, .40]):
+            first = asyncio.run(project_tracking.acurast_dashboard_observation(db, 1, "2026-12-02"))
+            self.assertIsNone(first[1])
+            _, opening = asyncio.run(
+                project_tracking.acurast_dashboard_observation(db, 1, "2026-12-02"))
+            saved[balance_key] = {"balanceAcu": 3}
+            wallet, later_opening = asyncio.run(
+                project_tracking.acurast_dashboard_observation(db, 1, "2026-12-03"))
+
+        self.assertEqual(opening, {"date": "2026-12-02", "amountUsd": .458})
+        self.assertEqual(later_opening, saved[opening_key])
+        self.assertAlmostEqual(wallet["balanceUsd"], 1.20)
+        db.commit.assert_called_once()
+
     def test_neb_holding_uses_paid_amount_and_current_quote(self):
         with patch.object(project_tracking, "private_accounting_profile",
                           return_value={"rabidNebAddress": "configured-neb-test-address"}), \

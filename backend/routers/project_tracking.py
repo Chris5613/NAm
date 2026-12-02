@@ -67,6 +67,7 @@ KRYPTEX_TRACKER_KEY = "project_income_kryptex_tracker_v1"
 KRYPTEX_MACHINE_STALE_SECONDS = 5 * 60
 KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
 ACURAST_BALANCE_KEY = "acurast_balance_v1"
+ACURAST_OPENING_KEY = "acurast_opening_earnings_v1"
 
 
 RABID_EARNINGS_PREFIX = "yield_rabid_daily_earned_v1_"
@@ -505,6 +506,7 @@ async def project_integration_audit(
     keys = (
         "project_income_kryptex_tracker_v1",
         BIXBERRY_KEY,
+        ACURAST_OPENING_KEY,
         "project_income_salad_tracker_v1",
         "project_income_rollercoin_tracker_v2",
         "project_income_unetwork_tracker_v1",
@@ -606,6 +608,7 @@ async def read_cross_page_integrity(
         current_kryptex_daily=current_daily,
         neb_holding=await neb_holding(user),
         rabid_daily_usd=recorded_rabid_earnings(db, user.id, earliest.isoformat(), day),
+        acurast_opening=values.get(ACURAST_OPENING_KEY),
     )
     response.headers["Cache-Control"] = "private, no-store"
     return {**report, "calculatedAt": now.isoformat()}
@@ -723,14 +726,43 @@ async def receive_acurast_balance(
     ):
         raise HTTPException(status_code=422, detail="A recent ACU balance is required.")
     db.scalar(select(User).where(User.id == user.id).with_for_update())
-    previous = setting(db, user.id, ACURAST_BALANCE_KEY)
-    prior_observation = timestamp(previous.get("observedAt")) if isinstance(previous, dict) else None
+    previous = setting(db, user.id, ACURAST_BALANCE_KEY) or {}
+    prior_observation = timestamp(previous.get("observedAt"))
     if prior_observation is None or observed > prior_observation:
         save_setting(db, user.id, ACURAST_BALANCE_KEY, {
             "balanceAcu": balance, "observedAt": observed.isoformat(),
+            "startingBalanceAcu": previous.get("startingBalanceAcu")
+            or previous.get("balanceAcu") or balance,
         })
         db.commit()
     return {"accepted": True}
+
+
+async def acurast_dashboard_observation(db, user_id, day):
+    observation = setting(db, user_id, ACURAST_BALANCE_KEY)
+    opening = setting(db, user_id, ACURAST_OPENING_KEY)
+    if not isinstance(observation, dict):
+        return None, opening
+
+    balance = number(observation.get("balanceAcu"))
+    starting_balance = number(observation.get("startingBalanceAcu", balance))
+    price = await acurast_price_usd() if balance or (starting_balance and not opening) else None
+    balance_usd = 0 if balance == 0 else (
+        number(balance * price) if balance is not None and price is not None else None
+    )
+    if not opening and starting_balance and starting_balance > 0 and price is not None:
+        opening_usd = number(starting_balance * price)
+        if opening_usd is not None:
+            # Price the opening once, even if multiple tabs refresh together.
+            db.scalar(select(User.id).where(User.id == user_id).with_for_update())
+            opening = db.scalar(select(Setting.value).where(
+                Setting.user_id == user_id, Setting.key == ACURAST_OPENING_KEY,
+            ))
+            if not opening:
+                opening = {"date": day, "amountUsd": round(opening_usd, 8)}
+                save_setting(db, user_id, ACURAST_OPENING_KEY, opening)
+            db.commit()
+    return {**observation, "balanceUsd": balance_usd}, opening
 
 
 @router.put("/daily-earnings")
@@ -925,8 +957,10 @@ async def earnings_dashboard(
         db, user.id, min(start, today - timedelta(days=7)).isoformat(),
         max(end, today).isoformat(),
     )
+    acurast, acurast_opening = await acurast_dashboard_observation(db, user.id, today.isoformat())
     dashboard = build_backend_earnings_dashboard(
-        month, today.isoformat(), daily, trackers, rabid_daily_usd=rabid_daily,
+        month, today.isoformat(), daily, trackers,
+        rabid_daily_usd=rabid_daily, acurast_opening=acurast_opening,
     )
     # The Bixberry and Honeygain cards use the SAME authenticated, cached
     # dashboard response as other projects. These are saved BALANCE
@@ -935,13 +969,6 @@ async def earnings_dashboard(
     bixberry_observation = setting(db, user.id, BIXBERRY_KEY) or {}
     honeygain_saved = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
     honeygain_latest = honeygain_saved.get("latest") if isinstance(honeygain_saved, dict) else None
-    acurast = setting(db, user.id, ACURAST_BALANCE_KEY)
-    if isinstance(acurast, dict):
-        amount = number(acurast.get("balanceAcu"))
-        price = await acurast_price_usd() if amount and amount > 0 else None
-        acurast = {**acurast, "balanceUsd": (
-            number(amount * price) if price is not None else 0 if amount == 0 else None
-        )}
     dashboard["projectObservations"] = {
         "acurast": acurast,
         "bixberry": {
