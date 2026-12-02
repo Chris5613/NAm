@@ -8,20 +8,26 @@ from backend.earnings_dashboard import (
 
 
 class BackendEarningsDashboardTests(unittest.TestCase):
-    def test_live_neb_reprices_today_without_rewriting_recorded_days(self):
+    def test_recorded_rabid_earnings_are_used_for_today_and_after_rollover(self):
         today = "2026-12-02"
         records = {
             "2026-12-01": {"sources": {"Neb": .21}},
             today: {"sources": {"Neb": .58, "Salad": .25}},
         }
-        for live in (.42, .77, 0):
-            panel = build_backend_earnings_dashboard(
-                "2026-12", today, records, {}, neb_today_usd=live)
-            self.assertEqual(panel["todaySources"]["Neb"], live)
-            self.assertAlmostEqual(panel["todayTotalUsd"], live + .25)
-            self.assertAlmostEqual(panel["monthTotalUsd"], live + .25 + .21)
-            self.assertEqual(panel["days"][0]["sources"]["Neb"], .21)
+        rabid = {today: .42}
+        panel = build_backend_earnings_dashboard(
+            "2026-12", today, records, {}, rabid_daily_usd=rabid)
+        self.assertEqual(panel["todaySources"]["Neb"], .42)
+        self.assertAlmostEqual(panel["todayTotalUsd"], .67)
+        self.assertAlmostEqual(panel["monthTotalUsd"], .88)
+        self.assertEqual(panel["days"][0]["sources"]["Neb"], .21)
         self.assertEqual(records[today]["sources"]["Neb"], .58)
+
+        next_day = build_backend_earnings_dashboard(
+            "2026-12", "2026-12-03", records, {}, rabid_daily_usd=rabid)
+        self.assertNotIn("Neb", next_day["todaySources"])
+        self.assertAlmostEqual(next_day["yesterdayTotalUsd"], .67)
+        self.assertAlmostEqual(next_day["monthTotalUsd"], .88)
 
     def test_verified_kryptex_correction_does_not_rewrite_legacy_record(self):
         record = {"sources": {"Kryptex": 12.26862279, "Loopscale": .73005606,

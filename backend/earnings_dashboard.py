@@ -36,7 +36,7 @@ def mapping(raw):
     return raw if isinstance(raw, dict) else {}
 
 
-def provider_entries(day, server_record, trackers, *, neb_today_usd=None):
+def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None):
     """Compute today's providers on the server; label unverifiable legacy rows."""
     previous = mapping(mapping(server_record).get("sources"))
     sources = {}
@@ -54,7 +54,7 @@ def provider_entries(day, server_record, trackers, *, neb_today_usd=None):
         sources[provider] = amount
         provenance[provider] = evidence_type
 
-    overwrite("Neb", neb_today_usd, "live-rabid-pool-rewards")
+    overwrite("Neb", rabid_earned_usd, "recorded-rabid-pool-rewards")
 
     k = mapping(trackers.get("Kryptex"))
     confirmed = mapping(k.get("kryptexConfirmedDays"))
@@ -126,7 +126,7 @@ def provider_entries(day, server_record, trackers, *, neb_today_usd=None):
 
 
 def build_backend_earnings_dashboard(month, today_key, records, trackers, now=None, *,
-                                    neb_today_usd=None):
+                                    rabid_daily_usd=None):
     """All chart math, time slicing, current-day/weekly/monthly totals in Python.
 
     Returned months include null for missing/unrecorded days. Never use
@@ -141,6 +141,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
     except (TypeError, ValueError) as exc:
         raise ValueError("Invalid earnings month or Pacific date") from exc
 
+    rabid_daily_usd = mapping(rabid_daily_usd)
     cache = {}
     def day_row(day):
         if day in cache:
@@ -148,7 +149,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         record = mapping(records.get(day))
         computed = provider_entries(
             day, record, trackers,
-            neb_today_usd=neb_today_usd if day == today_key else None,
+            rabid_earned_usd=rabid_daily_usd.get(day),
         )
         recorded = day in records or bool(computed["sources"])
         result = {

@@ -69,6 +69,7 @@ KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
 ACURAST_BALANCE_KEY = "acurast_balance_v1"
 
 
+RABID_EARNINGS_PREFIX = "yield_rabid_daily_earned_v1_"
 RABID_POOL_API = "https://pool.rabidmining.com/api/pool/"
 
 
@@ -84,7 +85,7 @@ async def rabid_neb_miner(address):
     return await read_rabid_pool("neb/miner/" + url_quote(address, safe=""))
 
 
-def rabid_rewards_usd(miner, rewards_key, amount_key, price, day):
+def rabid_reward_units(miner, rewards_key, amount_key, day):
     rewards = miner.get(rewards_key) if miner and miner.get("known") else None
     if not isinstance(rewards, list):
         return None
@@ -104,20 +105,17 @@ def rabid_rewards_usd(miner, rewards_key, amount_key, price, day):
             if type(amount) is not int or amount < 0:
                 return None
             total += amount
-    if total == 0:
-        return 0
-    price = number(price)
-    return total / 100_000_000 * price if price and price > 0 else None
+    return total
 
 
-async def rabid_today_usd(user, day):
+async def read_rabid_earnings_inputs(user, day):
     profile = private_accounting_profile()
     neb_address, prl_address = profile.get("rabidNebAddress"), profile.get("rabidPrlAddress")
 
     async def neb():
         miner, price = await asyncio.gather(rabid_neb_miner(neb_address), neb_price(user))
-        return rabid_rewards_usd(
-            miner, "credits", "amount_planck", (price.get("quote") or {}).get("price"), day)
+        units = rabid_reward_units(miner, "credits", "amount_planck", day)
+        return "NEB", (units, (price.get("quote") or {}).get("price"))
 
     async def prl():
         miner, summary = await asyncio.gather(
@@ -126,14 +124,58 @@ async def rabid_today_usd(user, day):
         )
         config = (summary or {}).get("config")
         price = config.get("prl_usd") if isinstance(config, dict) else None
-        return rabid_rewards_usd(miner, "block_history", "amount_sats", price, day)
+        units = rabid_reward_units(miner, "block_history", "amount_sats", day)
+        return "PRL", (units, price)
 
-    if not neb_address:
-        return await prl() if prl_address else None
-    if not prl_address:
-        return await neb()
-    neb_usd, prl_usd = await asyncio.gather(neb(), prl())
-    return round(neb_usd + (prl_usd or 0), 8) if neb_usd is not None else None
+    return dict(await asyncio.gather(
+        *(read() for address, read in ((neb_address, neb), (prl_address, prl)) if address)
+    ))
+
+
+def accrue_rabid_earnings(saved, inputs):
+    updated = dict(saved)
+    for coin, (units, raw_price) in inputs.items():
+        previous = saved.get(coin, {"units": 0, "usd": 0})
+        if units is None or (coin in saved and units <= previous["units"]):
+            continue
+        delta = units - previous["units"]
+        price = number(raw_price)
+        if delta and (price is None or price <= 0):
+            continue
+        usd = previous["usd"] + delta / 100_000_000 * (price or 0)
+        if isfinite(usd):
+            updated[coin] = {"units": units, "usd": usd}
+    return updated
+
+
+async def refresh_rabid_earnings(user, db, day):
+    inputs = await read_rabid_earnings_inputs(user, day)
+    key = RABID_EARNINGS_PREFIX + day
+    saved = setting(db, user.id, key) or {}
+    if accrue_rabid_earnings(saved, inputs) == saved:
+        return
+
+    # Concurrent refreshes must only price each increase in credited units once.
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    saved = db.scalar(select(Setting.value).where(
+        Setting.user_id == user.id, Setting.key == key,
+    )) or {}
+    updated = accrue_rabid_earnings(saved, inputs)
+    if updated != saved:
+        save_setting(db, user.id, key, updated)
+    db.commit()
+
+
+def recorded_rabid_earnings(db, user_id, start, end):
+    rows = db.execute(select(Setting.key, Setting.value).where(
+        Setting.user_id == user_id,
+        Setting.key >= RABID_EARNINGS_PREFIX + start,
+        Setting.key <= RABID_EARNINGS_PREFIX + end,
+    )).all()
+    return {
+        key.removeprefix(RABID_EARNINGS_PREFIX): round(sum(coin["usd"] for coin in saved.values()), 8)
+        for key, saved in rows if saved
+    }
 
 
 @router.get("/rabid-neb")
@@ -563,7 +605,7 @@ async def read_cross_page_integrity(
         source_months.get("months"), daily, trackers,
         current_kryptex_daily=current_daily,
         neb_holding=await neb_holding(user),
-        neb_today_usd=await rabid_today_usd(user, day),
+        rabid_daily_usd=recorded_rabid_earnings(db, user.id, earliest.isoformat(), day),
     )
     response.headers["Cache-Control"] = "private, no-store"
     return {**report, "calculatedAt": now.isoformat()}
@@ -878,9 +920,13 @@ async def earnings_dashboard(
             name: amount for name, amount in (record.get("sources") or {}).items()
             if name != "Stocks"
         }} for day, record in daily.items()}
+    await refresh_rabid_earnings(user, db, today.isoformat())
+    rabid_daily = recorded_rabid_earnings(
+        db, user.id, min(start, today - timedelta(days=7)).isoformat(),
+        max(end, today).isoformat(),
+    )
     dashboard = build_backend_earnings_dashboard(
-        month, today.isoformat(), daily, trackers,
-        neb_today_usd=await rabid_today_usd(user, today.isoformat()),
+        month, today.isoformat(), daily, trackers, rabid_daily_usd=rabid_daily,
     )
     # The Bixberry and Honeygain cards use the SAME authenticated, cached
     # dashboard response as other projects. These are saved BALANCE

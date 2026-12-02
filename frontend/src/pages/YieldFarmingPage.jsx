@@ -1030,11 +1030,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const todayKey = getTodayKey();
   const { rabidNebAddress, rabidPrlAddress } = getPrivateAccountingProfile();
   const mining = useRabidMining(rabidNebAddress, rabidPrlAddress, todayKey);
-  const coinReadings = [mining.neb, mining.prl];
-  const datedAmounts = coinReadings.map(coin => coin?.dailyUsd).filter(Number.isFinite);
-  const nebEarningsUnpriced = mining.neb?.earned > 0 && mining.neb.dailyUsd == null;
-  const miningUsd = datedAmounts.length && !nebEarningsUnpriced
-    ? datedAmounts.reduce((total, amount) => total + amount, 0) : null;
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
   if (rabidNebAddress || rabidPrlAddress) {
     activeProgramCards.push({ type: "neb", key: "mining-project", amount: nebPaidUsd(mining) });
@@ -1317,11 +1312,15 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // it can duplicate the provider's already-booked monthly rewards.
   const chartProjectIncome = projectIncome;
 
+  const hasServerToday = backendEarnings?.todayKey === todayKey;
+  const todayEarnings = hasServerToday ? backendEarnings.todayTotalUsd : null;
+  const displayDailySourceTotals = hasServerToday ? (backendEarnings.todaySources || {}) : {};
+
   // Today's Earnings is a cumulative earned-income counter, not mark-to-market
   // P/L. Persist per-source high-water values in a dedicated hook.
   const observedDailySourceTotals = {
     ...sourceTotalsForDay(todayKey),
-    ...(miningUsd != null ? { Neb: miningUsd } : {}),
+    ...(displayDailySourceTotals.Neb != null ? { Neb: displayDailySourceTotals.Neb } : {}),
   };
   const {
     dailySourceTotals,
@@ -1331,9 +1330,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // Legacy extension observations are ingested for recovery only; all
   // financial values displayed on this page come from the backend ledger.
   useServerDailyIncome(todayKey, dailySourceTotals, mergeHighWaterSources);
-  const hasServerToday = backendEarnings?.todayKey === todayKey;
-  const todayEarnings = hasServerToday ? backendEarnings.todayTotalUsd : null;
-  const displayDailySourceTotals = hasServerToday ? (backendEarnings.todaySources || {}) : {};
   // Honeygain's JumpTask credits are accumulated wallet balance, NOT
   // earnings in the minutes since midnight. The separate project card
   // displays the balance, but all earnings panels use only dated receipts.
@@ -2197,7 +2193,7 @@ const summary =
 if (item.type === "neb") return (
   <RabidMiningCard key={item.key}
     reading={mining}
-    dailyUsd={miningUsd}
+    dailyUsd={displayDailySourceTotals.Neb}
     paidUsd={item.amount}
     logo={projectLogos[item.key]}
     onLogoChange={value => setProjectLogo(item.key, value)}
