@@ -1348,6 +1348,12 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     return { ...day, value: earnings +
       (honeygainObservedDailyUsd(backendEarnings, day.key) ?? 0) };
   });
+  const datedMonthValues = monthlyChartData
+    .filter(day => !day.future && Number.isFinite(day.value))
+    .map(day => day.value);
+  const monthlyEarningsLabel = datedMonthValues.length
+    ? formatCurrency(datedMonthValues.reduce((sum, value) => sum + value, 0))
+    : "—";
   const todayBreakdown = Object.entries({ Kryptex: null, ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
       (name === "Kryptex" || name === "Neb" || Number(amount) !== 0))
@@ -1931,11 +1937,9 @@ const summary =
                   : earningsChartRange === "allYears" ? "All Years"
                   : earningsChartYear === todayKey.slice(0, 4) ? "This Year" : earningsChartYear}`}</h2>
               <div className="mt-1 text-[22px] font-semibold tabular-nums text-emerald-400"
-                title={earningsChartRange === "monthly"
-                  ? "Mirrors Today’s Earnings"
-                  : backendEarnings?.fullyVerified === false
-                    ? "Includes legacy receipts awaiting provider reconciliation" : undefined}>
-                {earningsChartRange === "monthly" ? todayEarningsLabel
+                title={earningsChartRange !== "monthly" && backendEarnings?.fullyVerified === false
+                  ? "Includes legacy receipts awaiting provider reconciliation" : undefined}>
+                {earningsChartRange === "monthly" ? monthlyEarningsLabel
                   : earningsChartRange === "weekly" ? (weekEarnings == null ? "—" : formatCurrency(weekEarnings))
                   : earningsChartRange === "allYears" ? (allYearsEarned == null ? "—" : formatCurrency(allYearsEarned))
                   : thisYearEarned == null ? "—" : formatCurrency(thisYearEarned)}
