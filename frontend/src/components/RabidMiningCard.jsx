@@ -4,8 +4,11 @@ import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const quantity = value => value == null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 8 });
+const unitPrice = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", maximumFractionDigits: 8,
+});
 
-export default function RabidMiningCard({ reading, dailyUsd, logo, onLogoChange }) {
+export default function RabidMiningCard({ reading, dailyUsd, paidUsd, logo, onLogoChange }) {
   const [expanded, setExpanded] = useState(false);
   const amount = dailyUsd == null ? "—" : "$" + dailyUsd.toFixed(2);
   const tracked = Boolean(reading.neb && reading.prl);
@@ -23,7 +26,7 @@ export default function RabidMiningCard({ reading, dailyUsd, logo, onLogoChange 
               <span className="min-w-0 truncate text-[12px] font-semibold">Neb</span>
               <span className={`shrink-0 text-[9px] ${tracked ? "text-emerald-400" : "text-amber-300"}`}>● {status}</span>
             </div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums" title="Estimated earnings today">{amount}</div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums" title="Total NEB paid out at the live price">{paidUsd == null ? "—" : "$" + paidUsd.toFixed(2)}</div>
           </div>
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </button>
@@ -43,7 +46,8 @@ export default function RabidMiningCard({ reading, dailyUsd, logo, onLogoChange 
               </tr>
             ))}</tbody>
           </table>
-          {reading.neb?.priceNote && <p className="text-xs text-muted-foreground">{reading.neb.priceNote}</p>}
+          <p className="text-xs text-muted-foreground">{Number.isFinite(reading.nebPriceUsd) && reading.nebPriceUsd > 0
+            ? `${unitPrice.format(reading.nebPriceUsd)} / NEB` : "NEB price unavailable"}</p>
         </DialogContent>
       </Dialog>
     </div>

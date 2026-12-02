@@ -39,7 +39,15 @@ export function miningReading(coin, miner, config, today) {
   })) : null;
   return { earned, dailyUsd, hashrate: hash(miner.hashrate_15m),
     hashrate1h: hash(miner.hashrate_1h), hashrate24h: hash(miner.hashrate_24h), workers, priceUsd: price > 0 ? Number(price) : null, priceSource: config?.priceSource ?? "Rabid Pool", priceTimestamp: config?.priceTimestamp ?? null, owed: Number.isFinite(owed) ? owed / 1e8 : null,
-    paid: Number.isFinite(paid) ? paid / 1e8 : null, priceNote: config?.price_note };
+    paid: Number.isFinite(paid) ? paid / 1e8 : null };
+}
+
+export function nebPaidUsd(reading) {
+  const paid = reading.neb?.paid;
+  if (paid === 0) return 0;
+  const price = reading.nebPriceUsd;
+  return Number.isFinite(paid) && paid > 0 && Number.isFinite(price) && price > 0
+    ? paid * price : null;
 }
 
 export function useRabidMining(nebAddress, prlAddress, today) {
@@ -47,9 +55,13 @@ export function useRabidMining(nebAddress, prlAddress, today) {
   useEffect(() => {
     if (!nebAddress && !prlAddress) return;
     let stopped = false;
+    let refreshing = false;
     let timer;
     const controller = new AbortController();
     async function refresh() {
+      if (stopped || refreshing) return;
+      refreshing = true;
+      clearTimeout(timer);
       const results = await Promise.all([["neb", nebAddress], ["prl", prlAddress]].map(async ([coin, address]) => {
         if (!address) return null;
         try {
@@ -57,7 +69,7 @@ export function useRabidMining(nebAddress, prlAddress, today) {
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
           const [miner, pricing] = await Promise.all([
             coin === "neb"
-              ? api.get("/api/project-tracking/rabid-neb").then(value => value?.miner)
+              ? api.get("/api/project-tracking/rabid-neb").then(value => value?.miner).catch(() => null)
               : read(base + "/miner/" + encodeURIComponent(address), signal),
             coin === "neb"
               ? fetchWithCors("/neb-price", { signal }).then(value => value?.quote).catch(() => null)
@@ -67,19 +79,30 @@ export function useRabidMining(nebAddress, prlAddress, today) {
             neb_usd: pricing?.price,
             priceSource: pricing?.source,
             priceTimestamp: pricing?.timestamp,
-            price_note: pricing ? `Live NEB price via ${pricing.source}` : "Live NEB price unavailable",
           } : pricing?.config;
-          return miningReading(coin, miner, config, today);
+          return { coinReading: miningReading(coin, miner, config, today), priceUsd: pricing?.price };
         } catch {
           return null;
         }
       }));
+      refreshing = false;
       if (stopped) return;
-      setReading({ today, nebAddress, prlAddress, neb: results[0], prl: results[1] });
+      setReading({
+        today, nebAddress, prlAddress,
+        neb: results[0]?.coinReading, prl: results[1]?.coinReading,
+        nebPriceUsd: results[0]?.priceUsd,
+      });
       timer = setTimeout(refresh, 60000);
     }
+    const refreshWhenVisible = () => { if (!document.hidden) refresh(); };
     refresh();
-    return () => { stopped = true; controller.abort(); clearTimeout(timer); };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      stopped = true;
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [nebAddress, prlAddress, today]);
   if (reading?.today === today && reading.nebAddress === nebAddress && reading.prlAddress === prlAddress) return reading;
   return {};
