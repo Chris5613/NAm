@@ -14,13 +14,14 @@ async function read(url, signal) {
 export function miningReading(coin, miner, config, today) {
   if (!miner?.known) return null;
   const neb = coin === "neb";
-  const rewards = neb ? miner.credits : miner.block_history;
+  const rewards = neb ? miner.payouts : miner.block_history;
   let earned = null;
   if (Array.isArray(rewards)) {
     earned = 0;
     for (const reward of rewards) {
-      if (["orphan", "orphaned", "rejected", "invalid"].includes(reward.status)) continue;
-      const timestamp = Number(reward.found_unix);
+      if (neb && !["sent", "confirmed"].includes(reward.status)) continue;
+      if (!neb && ["orphan", "orphaned", "rejected", "invalid"].includes(reward.status)) continue;
+      const timestamp = Number(neb ? reward.created_unix : reward.found_unix);
       if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
       if (day.format(timestamp * 1000) !== today) continue;
       const amount = neb ? reward.amount_planck : reward.amount_sats;

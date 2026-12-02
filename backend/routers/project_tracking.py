@@ -86,8 +86,9 @@ async def rabid_neb_miner(address):
     return await read_rabid_pool("neb/miner/" + url_quote(address, safe=""))
 
 
-def rabid_reward_units(miner, rewards_key, amount_key, day):
-    rewards = miner.get(rewards_key) if miner and miner.get("known") else None
+def rabid_reward_units(miner, coin, day):
+    neb = coin == "NEB"
+    rewards = miner.get("payouts" if neb else "block_history") if miner and miner.get("known") else None
     if not isinstance(rewards, list):
         return None
     start = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo("America/Los_Angeles"))
@@ -96,13 +97,16 @@ def rabid_reward_units(miner, rewards_key, amount_key, day):
     for reward in rewards:
         if not isinstance(reward, dict):
             return None
-        if reward.get("status") in ("orphan", "orphaned", "rejected", "invalid"):
+        status = reward.get("status")
+        if neb and status not in ("sent", "confirmed"):
             continue
-        found = number(reward.get("found_unix"))
-        if not found or found < 0:
+        if not neb and status in ("orphan", "orphaned", "rejected", "invalid"):
+            continue
+        recorded_at = number(reward.get("created_unix" if neb else "found_unix"))
+        if not recorded_at or recorded_at < 0:
             return None
-        if start_time <= found < end_time:
-            amount = reward.get(amount_key)
+        if start_time <= recorded_at < end_time:
+            amount = reward.get("amount_planck" if neb else "amount_sats")
             if type(amount) is not int or amount < 0:
                 return None
             total += amount
@@ -115,8 +119,8 @@ async def read_rabid_earnings_inputs(user, day):
 
     async def neb():
         miner, price = await asyncio.gather(rabid_neb_miner(neb_address), neb_price(user))
-        units = rabid_reward_units(miner, "credits", "amount_planck", day)
-        return "NEB", (units, (price.get("quote") or {}).get("price"))
+        units = rabid_reward_units(miner, "NEB", day)
+        return "NEB_PAID", (units, (price.get("quote") or {}).get("price"))
 
     async def prl():
         miner, summary = await asyncio.gather(
@@ -125,7 +129,7 @@ async def read_rabid_earnings_inputs(user, day):
         )
         config = (summary or {}).get("config")
         price = config.get("prl_usd") if isinstance(config, dict) else None
-        units = rabid_reward_units(miner, "block_history", "amount_sats", day)
+        units = rabid_reward_units(miner, "PRL", day)
         return "PRL", (units, price)
 
     return dict(await asyncio.gather(
@@ -146,6 +150,9 @@ def accrue_rabid_earnings(saved, inputs):
         usd = previous["usd"] + delta / 100_000_000 * (price or 0)
         if isfinite(usd):
             updated[coin] = {"units": units, "usd": usd}
+    # The payout window supersedes the old truncated credit window.
+    if "NEB_PAID" in updated:
+        updated.pop("NEB", None)
     return updated
 
 

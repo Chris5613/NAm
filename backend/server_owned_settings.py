@@ -38,6 +38,7 @@ SERVER_OWNED_SETTING_PREFIXES = (
     "yield_lulo_cutover_backup_v1_",
     "yield_project_balance_backup_",
     "yield_server_daily_income_",
+    "yield_rabid_daily_earned_v1_",
 )
 
 

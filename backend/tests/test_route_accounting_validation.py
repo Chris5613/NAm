@@ -22,25 +22,34 @@ class FakeDb:
 
 
 class RouteAccountingTests(unittest.TestCase):
-    def test_rabid_earnings_use_todays_pacific_credits_when_prl_is_unavailable(self):
-        credits = [
-            {"found_unix": datetime.fromisoformat("2026-12-02T07:59:59+00:00").timestamp(),
-             "amount_planck": 300_000_000},
-            {"found_unix": datetime.fromisoformat("2026-12-02T08:00:00+00:00").timestamp(),
-             "amount_planck": 200_000_000},
-            {"found_unix": datetime.fromisoformat("2026-12-02T09:00:00+00:00").timestamp(),
-             "amount_planck": 100_000_000, "status": "orphan"},
+    def test_neb_uses_todays_sent_and_confirmed_payouts_even_if_credits_are_truncated(self):
+        def payout(time, amount, status):
+            created = datetime.fromisoformat(time).timestamp()
+            return {"created_unix": created, "updated_unix": created + 3600,
+                    "amount_planck": amount, "status": status}
+
+        payouts = [
+            payout("2026-12-02T07:59:59+00:00", 300_000_000, "confirmed"),
+            payout("2026-12-02T12:20:18+00:00", 110_498_265, "confirmed"),
+            payout("2026-12-02T16:20:01+00:00", 125_918_147, "confirmed"),
+            payout("2026-12-02T19:20:01+00:00", 122_678_776, "confirmed"),
+            payout("2026-12-02T22:20:02+00:00", 112_120_011, "sent"),
+            payout("2026-12-02T23:20:00+00:00", 100_000_000, "pending"),
         ]
         with patch.object(project_tracking, "private_accounting_profile", return_value={
             "rabidNebAddress": "neb-test", "rabidPrlAddress": "prl-test",
         }), patch.object(project_tracking, "rabid_neb_miner", return_value={
-            "known": True, "credits": credits, "paid_planck": 450_000_000,
+            "known": True, "payouts": payouts, "credits": [],
         }), patch.object(project_tracking, "read_rabid_pool", return_value=None), \
              patch.object(project_tracking, "neb_price", return_value={"quote": {"price": .20}}):
             inputs = asyncio.run(project_tracking.read_rabid_earnings_inputs(None, "2026-12-02"))
-        self.assertEqual(project_tracking.accrue_rabid_earnings({}, inputs), {
-            "NEB": {"units": 200_000_000, "usd": .40},
-        })
+
+        self.assertEqual(inputs["NEB_PAID"], (471_215_199, .20))
+        old = {"NEB": {"units": 173_728_316, "usd": .31}, "PRL": {"units": 10, "usd": .01}}
+        replaced = project_tracking.accrue_rabid_earnings(old, inputs)
+        self.assertNotIn("NEB", replaced)
+        self.assertAlmostEqual(replaced["NEB_PAID"]["usd"], .942430398)
+        self.assertEqual(replaced["PRL"], old["PRL"])
 
     def test_rabid_refresh_only_prices_new_credits_and_persists_them(self):
         user = SimpleNamespace(id=1)
@@ -56,23 +65,23 @@ class RouteAccountingTests(unittest.TestCase):
         with patch.object(project_tracking, "setting", side_effect=lambda _, uid, key: store.get(key)), \
              patch.object(project_tracking, "save_setting", side_effect=write_setting), \
              patch.object(project_tracking, "read_rabid_earnings_inputs") as read:
-            read.return_value = {"NEB": (200_000_000, .15), "PRL": (100_000_000, .25)}
+            read.return_value = {"NEB_PAID": (200_000_000, .15), "PRL": (100_000_000, .25)}
             asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
             for inputs in (
-                {"NEB": (200_000_000, .10), "PRL": (None, None)},
-                {"NEB": (200_000_000, .20), "PRL": (100_000_000, .35)},
-                {"NEB": (100_000_000, .20)},
-                {"NEB": (300_000_000, None)},
+                {"NEB_PAID": (200_000_000, .10), "PRL": (None, None)},
+                {"NEB_PAID": (200_000_000, .20), "PRL": (100_000_000, .35)},
+                {"NEB_PAID": (100_000_000, .20)},
+                {"NEB_PAID": (300_000_000, None)},
             ):
                 read.return_value = inputs
                 asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
-                self.assertEqual(store[key]["NEB"], {"units": 200_000_000, "usd": .30})
+                self.assertEqual(store[key]["NEB_PAID"], {"units": 200_000_000, "usd": .30})
                 self.assertEqual(store[key]["PRL"], {"units": 100_000_000, "usd": .25})
 
-            read.return_value = {"NEB": (300_000_000, .20)}
+            read.return_value = {"NEB_PAID": (300_000_000, .20)}
             asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
             asyncio.run(project_tracking.refresh_rabid_earnings(user, db, day))
-        self.assertEqual(store[key]["NEB"], {"units": 300_000_000, "usd": .50})
+        self.assertEqual(store[key]["NEB_PAID"], {"units": 300_000_000, "usd": .50})
         self.assertEqual(db.commit.call_count, 2)
 
 
