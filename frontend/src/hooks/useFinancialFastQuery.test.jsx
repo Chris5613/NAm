@@ -2,7 +2,7 @@ import React from "react";
 import { act } from "react-dom/test-utils";
 import { createRoot } from "react-dom/client";
 import { api } from "@/lib/apiClient";
-import { financialCacheKey, clearFinancialCache, requestFinancialCache } from "@/lib/financialFastCache";
+import { financialCacheKey, clearFinancialCache, invalidateFinancialCache, requestFinancialCache } from "@/lib/financialFastCache";
 import { useFinancialFastQuery } from "./useFinancialFastQuery";
 
 jest.mock("@/lib/apiClient", () => ({
@@ -32,8 +32,55 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  jest.useRealTimers();
   container.remove();
   clearFinancialCache();
+});
+
+test("opening Financials recovers when a source update invalidates the first read", async () => {
+  jest.useFakeTimers();
+  api.get.mockImplementationOnce(async () => {
+    invalidateFinancialCache();
+    return { sourceOfCalculation: "backend-home-business", value: "Superseded" };
+  }).mockResolvedValueOnce({ sourceOfCalculation: "backend-home-business", value: "Current" });
+  let observed;
+  await act(async () => {
+    root.render(<Probe onResult={next => { observed = next; }}/>);
+  });
+  expect(observed.error).toBeUndefined();
+  expect(container.textContent).toBe("Loading");
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("Current");
+});
+
+test("opening Financials retries a temporary server error without a refresh", async () => {
+  jest.useFakeTimers();
+  api.get.mockRejectedValueOnce(Object.assign(new Error("Unavailable"), { status: 503 }))
+    .mockResolvedValueOnce({ sourceOfCalculation: "backend-home-business", value: "Current" });
+  await act(async () => { root.render(<Probe onResult={() => {}}/>); });
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("Current");
+});
+
+test("Financials does not retry authorization failures or reads from a reset session", async () => {
+  jest.useFakeTimers();
+  api.get.mockRejectedValueOnce(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  let observed;
+  await act(async () => { root.render(<Probe onResult={next => { observed = next; }}/>); });
+  expect(observed.unauthorized).toBe(true);
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(api.get).toHaveBeenCalledTimes(1);
+
+  api.get.mockImplementationOnce(async () => {
+    clearFinancialCache();
+    return { sourceOfCalculation: "backend-home-business", value: "Previous session" };
+  });
+  await act(async () => { root.render(<Probe key="new-session" onResult={() => {}}/>); });
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("Loading");
 });
 
 test("remount shows freshly validated backend data without another request", async () => {

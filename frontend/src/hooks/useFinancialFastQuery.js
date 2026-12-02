@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/apiClient";
-import { financialCacheKey, readFinancialCacheState, requestFinancialCache, clearFinancialCache } from "@/lib/financialFastCache";
+import {
+  financialCacheKey, readFinancialCacheState, requestFinancialCache,
+  clearFinancialCache, FinancialCacheInvalidatedError,
+} from "@/lib/financialFastCache";
+
+const RETRY_DELAYS_MS = [500, 1500];
 
 /**
  * Authenticated Financials read-through cache. It stores only backend-
@@ -41,26 +46,42 @@ export function useFinancialFastQuery({
     // Request from the stable serialized key rather than the newly allocated
     // render-time payload, keeping refresh intervals keyed to exact inputs.
     const requestPayload = JSON.parse(signature)[1];
-    const refresh = () => requestFinancialCache(
-      signature,
-      () => requestPayload === null ? api.get(path) : api.post(path, requestPayload),
-      data => validatorRef.current(data),
-      { force: true, maxAgeMs },
-    ).then(data => {
-      if (active) setResult({ signature, data, cached: false, stale: false, refreshing: false });
-    }).catch(error => {
-      if (!active) return;
-      // A rejected session must never continue showing another signed-in user's
-      // prior financial projections, even temporarily.
-      if (error?.status === 401 || error?.status === 403) {
-        clearFinancialCache();
-        setResult({ signature, error: true, unauthorized: true });
-        return;
+    let pending = false;
+    let retryTimer = null;
+    const refresh = async (attempt = 0) => {
+      if (!active || pending || retryTimer !== null) return;
+      pending = true;
+      try {
+        const data = await requestFinancialCache(
+          signature,
+          () => requestPayload === null ? api.get(path) : api.post(path, requestPayload),
+          data => validatorRef.current(data),
+          { force: true, maxAgeMs },
+        );
+        if (active) setResult({ signature, data, cached: false, stale: false, refreshing: false });
+      } catch (error) {
+        if (!active) return;
+        if (error?.status === 401 || error?.status === 403) {
+          clearFinancialCache();
+          setResult({ signature, error: true, unauthorized: true });
+          return;
+        }
+        const retryable = error instanceof FinancialCacheInvalidatedError ||
+          [0, 408, 500, 502, 503, 504].includes(error?.status);
+        if (retryable && attempt < RETRY_DELAYS_MS.length) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            refresh(attempt + 1);
+          }, RETRY_DELAYS_MS[attempt]);
+          return;
+        }
+        setResult(previous => previous.signature === signature && previous.data
+          ? { ...previous, stale: true, refreshing: false, error: true }
+          : { signature, error: true });
+      } finally {
+        pending = false;
       }
-      setResult(previous => previous.signature === signature && previous.data
-        ? { ...previous, stale: true, refreshing: false, error: true }
-        : { signature, error: true });
-    });
+    };
     // A fresh cached result already satisfies this request. Do not make a
     // redundant network call on every tab/page remount.
     if (cached === null || cached.stale) refresh();
@@ -73,6 +94,7 @@ export function useFinancialFastQuery({
     return () => {
       active = false;
       if (timer !== null) window.clearInterval(timer);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (onFocus) window.removeEventListener("focus", refreshOnFocus);
     };
   // signature captures exact payload; do not re-fetch for an unstable

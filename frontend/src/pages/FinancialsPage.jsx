@@ -626,7 +626,7 @@ export default function FinancialsPage() {
       {["Opening", "Movement", "Closing"].map(label => <div key={label}
         className="rounded-xl border border-[#263342] bg-[#0b1017] p-4">
         <p className="text-xs text-[#9db0c1]">{label}</p>
-        <p className="mt-3 text-xl text-[#8fa3b4]" title="Not yet verified; display placeholder only">$0.00</p>
+        <p className="mt-3 text-xl text-[#8fa3b4]">—</p>
       </div>)}
     </section>
     {(liveError || backendBalanceRows.error || currentLedgerState.error ||

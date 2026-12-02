@@ -5,6 +5,13 @@ const MAX_ENTRIES = 36;
 const entries = new Map();
 const inFlight = new Map();
 let generation = 0;
+let sessionGeneration = 0;
+
+export class FinancialCacheInvalidatedError extends Error {
+  constructor() {
+    super("Financial cache invalidated during request");
+  }
+}
 
 export function financialCacheKey(path, payload) {
   return JSON.stringify([path, payload ?? null]);
@@ -40,15 +47,15 @@ export function peekFinancialCache(key) {
 }
 
 export function clearFinancialCache() {
-  generation += 1;
-  entries.clear();
-  inFlight.clear();
+  sessionGeneration += 1;
+  invalidateFinancialCache();
 }
 
 export function invalidateFinancialCache() {
-  // Called when persisted accounting settings change. Bump generation so a
-  // pending response from the previous data cannot populate the next cache.
-  clearFinancialCache();
+  // Pending responses must not repopulate the cache after a source update.
+  generation += 1;
+  entries.clear();
+  inFlight.clear();
 }
 
 export async function requestFinancialCache(key, request, validate, options = {}) {
@@ -60,10 +67,14 @@ export async function requestFinancialCache(key, request, validate, options = {}
   const existing = inFlight.get(key);
   if (existing) return existing;
   const ownGeneration = generation;
+  const ownSession = sessionGeneration;
   const promise = Promise.resolve().then(request).then(value => {
     if (!validate(value)) throw new Error("Invalid backend Financials response");
     if (ownGeneration !== generation) {
-      throw new Error("Financial cache invalidated during request");
+      if (ownSession !== sessionGeneration) {
+        throw new Error("Financial cache invalidated during a session reset");
+      }
+      throw new FinancialCacheInvalidatedError();
     }
     if (ownGeneration === generation) {
       entries.delete(key);
