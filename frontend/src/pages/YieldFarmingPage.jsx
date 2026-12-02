@@ -1995,7 +1995,7 @@ const summary =
             ) : (
             <ResponsiveContainer width="100%" height="100%">
               {earningsChartRange === "monthly" ? (
-                <AreaChart data={monthlyChartData} margin={{top:18,right:15,left:-8,bottom:3}} onClick={point => { const index = Number(point?.activeTooltipIndex); const day = point?.activePayload?.[0]?.payload?.key || (Number.isInteger(index) ? monthlyChartData[index]?.key : null); if (day && day <= todayKey) setSelectedEarningsPoint({range:"monthly",key:day}); }}>
+                <AreaChart data={monthlyChartData} margin={{top:28,right:15,left:-8,bottom:3}} onClick={point => { const index = Number(point?.activeTooltipIndex); const day = point?.activePayload?.[0]?.payload?.key || (Number.isInteger(index) ? monthlyChartData[index]?.key : null); if (day && day <= todayKey) setSelectedEarningsPoint({range:"monthly",key:day}); }}>
                   <defs>
                     <linearGradient id="yieldMonthlyFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#30d991" stopOpacity={0.28}/>
@@ -2023,7 +2023,12 @@ const summary =
                     }}
                     connectNulls={false}
                     isAnimationActive={false}
-                  />
+                  >
+                    <LabelList dataKey="value" position="top" offset={12}
+                      angle={datedMonthValues.length > 14 ? -60 : 0}
+                      formatter={value => value == null ? "" : formatCurrency(value)}
+                      style={{fill:"#c7f9e5",fontSize:10,fontWeight:600,pointerEvents:"none"}} />
+                  </Area>
                 </AreaChart>
               ) : earningsChartRange === "weekly" ? (
                 <AreaChart data={weekDays} margin={{top:28,right:15,left:-8,bottom:3}} onClick={point => { const index = Number(point?.activeTooltipIndex); const day = point?.activePayload?.[0]?.payload?.key || (Number.isInteger(index) ? weekDays[index]?.key : null); if (day && day <= todayKey) setSelectedEarningsPoint({range:"weekly",key:day}); }}>
