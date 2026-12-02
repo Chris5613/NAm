@@ -1023,7 +1023,20 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     String(item.key).toLowerCase() !== "rentals-project" &&
     String(item.project?.platform || "").toLowerCase() !== "rentals"
   );
+  const todayKey = getTodayKey();
+  const { rabidNebAddress, rabidPrlAddress } = getPrivateAccountingProfile();
+  const mining = useRabidMining(rabidNebAddress, rabidPrlAddress, todayKey);
+  const coinReadings = [mining.neb, mining.prl];
+  const datedAmounts = coinReadings.map(coin => coin?.dailyUsd).filter(Number.isFinite);
+  const miningUsd = datedAmounts.length ? datedAmounts.reduce((a, b) => a + b, 0) : null;
+  const balances = coinReadings.map(coin => coin?.owed === 0 ? 0 :
+    coin?.owed > 0 && coin.priceUsd > 0 ? coin.owed * coin.priceUsd : null).filter(Number.isFinite);
+  const miningBalance = balances.length ? balances.reduce((a, b) => a + b, 0) : null;
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
+  if (rabidNebAddress || rabidPrlAddress) {
+    activeProgramCards.push({ type: "neb", key: "mining-project", amount: miningBalance });
+    activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
+  }
   const inactiveProgramCards = visibleProgramCards.filter(item => inactiveProjectIds.includes(String(item.key)));
 
   const allAssets =
@@ -1176,7 +1189,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     saveObject(ROLLERCOIN_RESTORE_KEY, next);
   }, [earningsLedger.days, rollerCoinTracker?.lastTrxPrice, rollerCoinRestoredAnchors]);
 
-  const todayKey = getTodayKey();
   // User-supplied Salad rate for Oct 29, 2026, 12:00 AM–9:00 AM PT only.
   // Fixed historical estimate, NOT a live rate or a future-day default.
   const SALAD_FIXED_DAY = "2026-10-29";
@@ -1304,7 +1316,10 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
 
   // Today's Earnings is a cumulative earned-income counter, not mark-to-market
   // P/L. Persist per-source high-water values in a dedicated hook.
-  const observedDailySourceTotals = sourceTotalsForDay(todayKey);
+  const observedDailySourceTotals = {
+    ...sourceTotalsForDay(todayKey),
+    ...(miningUsd != null ? { Neb: miningUsd } : {}),
+  };
   const {
     dailySourceTotals,
     mergeHighWaterSources,
@@ -1335,15 +1350,8 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       (name === "Kryptex" || Number(amount) !== 0))
     .map(([name, amount]) => ({ name, amount: Number(amount) || 0 }))
     .sort((a, b) => b.amount - a.amount);
-  const { rabidNebAddress, rabidPrlAddress } = getPrivateAccountingProfile();
-  const hasMining = Boolean(rabidNebAddress && rabidPrlAddress);
-  const mining = useRabidMining(rabidNebAddress, rabidPrlAddress, todayKey);
-  const miningUsd = mining.neb?.dailyUsd != null && mining.prl?.dailyUsd != null
-    ? mining.neb.dailyUsd + mining.prl.dailyUsd : null;
-  const bookedToday = todayProjectsDisplayTotal(backendEarnings, todayKey);
-  const visibleEarningsTotal = bookedToday == null || (hasMining && miningUsd == null)
-    ? null : bookedToday + (miningUsd ?? 0);
-  const activeCount = activeProgramCards.length + Number(hasMining);
+  const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);
+  const activeCount = activeProgramCards.length;
   // Today's Honeygain amount is growth observed since the first extension
   // reading today, NOT the accumulated JumpTask wallet balance.
   const honeygainTodayUsd = honeygainObservedDailyUsd(backendEarnings, todayKey);
@@ -1352,7 +1360,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     : null;
   const todayBreakdownWithHoneygain = [
     ...todayBreakdown,
-    ...(hasMining && miningUsd != null ? [{name:"Mining", amount:miningUsd}] : []),
     ...(honeygainTodayUsd == null ? [] :
       [{name:"Honeygain", amount:honeygainTodayUsd, precision:2}]),
   ].sort((a,b) => b.amount - a.amount);
@@ -2183,19 +2190,16 @@ const summary =
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(230px,255px))] sm:justify-start">
-  {hasMining && (
-    <RabidMiningCard
-      reading={mining}
-      dailyUsd={miningUsd}
-      logo={projectLogos["mining-project"]}
-      onLogoChange={value => setProjectLogo("mining-project", value)}
-    />
-  )}
-  {activeProgramCards.map(
-              (
-                item
-              ) => {
-
+  {activeProgramCards.map(item => {
+if (item.type === "neb") return (
+  <RabidMiningCard key={item.key}
+    reading={mining}
+    balanceUsd={miningBalance}
+    dailyUsd={miningUsd}
+    logo={projectLogos[item.key]}
+    onLogoChange={value => setProjectLogo(item.key, value)}
+  />
+);
 if (item.type === "rentals") return (
   <RentalsProjectCard key={item.key}
     onDeactivate={() => deactivateProject(item.key)}
