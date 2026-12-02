@@ -201,11 +201,15 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   // Saved provider balance observations arrive with the same backend
   // snapshot as Kryptex/Salad/etc. Never classify them as earned income.
   const observations = data.projectObservations || {};
+  const acurast = observations.acurast;
   const bixberry = observations.bixberry;
   const honeygain = observations.honeygain;
   const validStamp = stamp => typeof stamp === "string" &&
     Number.isFinite(Date.parse(stamp));
   const projectObservations = {
+    acurast: Number.isFinite(acurast?.balanceAcu) && acurast.balanceAcu >= 0 &&
+      validStamp(acurast.observedAt)
+      ? {balanceAcu: acurast.balanceAcu, observedAt: acurast.observedAt} : null,
     bixberry: bixberry && typeof bixberry.currentBalance === "number" &&
       Number.isFinite(bixberry.currentBalance) && bixberry.currentBalance >= 0 &&
       validStamp(bixberry.lastSyncedAt)

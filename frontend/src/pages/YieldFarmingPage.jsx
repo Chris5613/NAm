@@ -1,6 +1,7 @@
 import RabidMiningCard from "@/components/RabidMiningCard";
 import { nebPaidUsd, useRabidMining } from "@/hooks/useRabidMining";
 import BixberryCard from "@/components/BixberryCard";
+import AcurastCard from "@/components/AcurastCard";
 import { useRollerCoinExtension } from "../hooks/useRollerCoinExtension";
 import { useKryptexExtension } from "../hooks/useKryptexExtension";
 import { useUnetworkExtension } from "../hooks/useUnetworkExtension";
@@ -730,12 +731,14 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const { data: backendEarnings, error: backendEarningsError } =
     useBackendEarningsDashboard(getTodayKey().slice(0, 7), true);
   const bixberryTracker = backendEarnings?.projectObservations?.bixberry || null;
+  const acurast = backendEarnings?.projectObservations?.acurast || null;
   const honeygainLive = backendEarnings?.projectObservations?.honeygain || null;
   const honeygainSortBalance = honeygainLive?.balanceUsd ?? null;
   const sortedProgramCards =
     useMemo(
       () => {
         const items = [
+          { type: "acurast", key: "acurast-project", amount: Number.NEGATIVE_INFINITY },
           { type: "bixberry", key: "bixberry-project", amount: Number(bixberryTracker?.currentBalance) || 0 },
           ...projectCards.map(
             (
@@ -851,7 +854,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       const day = `${part("year")}-${part("month")}-${part("day")}`;
       const existing = readObject(DAILY_BALANCE_SNAPSHOT_KEY);
       if (existing[day]) return;
-      const projects = sortedProgramCards.map(item => {
+      const projects = sortedProgramCards.filter(item => item.type !== "acurast").map(item => {
         const project = item.project;
         const projectBalance = Number(item.amount);
         const base = {
@@ -2200,6 +2203,7 @@ if (item.type === "rentals") return (
   />
 );
 if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} />;
+if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} />;
 
 if (
   item.type ===

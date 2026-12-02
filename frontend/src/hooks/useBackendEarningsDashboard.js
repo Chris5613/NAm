@@ -112,6 +112,7 @@ export function useBackendEarningsDashboard(month, projectsOnly = false) {
     });
     const visible = () => { if (!document.hidden) refresh(); };
     window.addEventListener("focus", visible);
+    window.addEventListener("nam-acurast-updated", refresh);
     document.addEventListener("visibilitychange", visible);
     return () => {
       active = false;
@@ -119,6 +120,7 @@ export function useBackendEarningsDashboard(month, projectsOnly = false) {
       if (sourceTimer !== null) window.clearTimeout(sourceTimer);
       unsubscribe();
       window.removeEventListener("focus", visible);
+      window.removeEventListener("nam-acurast-updated", refresh);
       document.removeEventListener("visibilitychange", visible);
     };
   }, [userId, month, projectsOnly, cacheUserId]);

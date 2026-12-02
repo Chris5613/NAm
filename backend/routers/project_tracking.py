@@ -66,6 +66,7 @@ KRYPTEX_MACHINES_KEY = "yield_kryptex_machine_snapshots_v1"
 KRYPTEX_TRACKER_KEY = "project_income_kryptex_tracker_v1"
 KRYPTEX_MACHINE_STALE_SECONDS = 5 * 60
 KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
+ACURAST_BALANCE_KEY = "acurast_balance_v1"
 
 
 RABID_POOL_API = "https://pool.rabidmining.com/api/pool/"
@@ -668,6 +669,28 @@ async def receive_latest(payload: dict, user: User = Depends(current_user),
             "receivedAt": now.isoformat()}
 
 
+@router.post("/acurast/observe")
+async def receive_acurast_balance(
+    payload: dict, user: User = Depends(current_user), db: Session = Depends(get_db),
+) -> dict:
+    balance = number(payload.get("balanceAcu"))
+    observed = timestamp(payload.get("observedAt"))
+    now = datetime.now(timezone.utc)
+    if balance is None or balance < 0 or not observed or not (
+        now - timedelta(minutes=5) <= observed <= now + timedelta(seconds=30)
+    ):
+        raise HTTPException(status_code=422, detail="A recent ACU balance is required.")
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    previous = setting(db, user.id, ACURAST_BALANCE_KEY)
+    prior_observation = timestamp(previous.get("observedAt")) if isinstance(previous, dict) else None
+    if prior_observation is None or observed > prior_observation:
+        save_setting(db, user.id, ACURAST_BALANCE_KEY, {
+            "balanceAcu": balance, "observedAt": observed.isoformat(),
+        })
+        db.commit()
+    return {"accepted": True}
+
+
 @router.put("/daily-earnings")
 async def store_daily_earnings(
     payload: dict, user: User = Depends(current_user),
@@ -867,6 +890,7 @@ async def earnings_dashboard(
     honeygain_saved = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
     honeygain_latest = honeygain_saved.get("latest") if isinstance(honeygain_saved, dict) else None
     dashboard["projectObservations"] = {
+        "acurast": setting(db, user.id, ACURAST_BALANCE_KEY),
         "bixberry": {
             "currentBalance": bixberry_observation.get("currentBalance"),
             "lastSyncedAt": bixberry_observation.get("lastSyncedAt"),
