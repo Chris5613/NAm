@@ -54,6 +54,7 @@ async def cached_get(
     cache_key: str,
     url: str,
     headers: dict[str, str],
+    *, timeout: float = 20,
 ) -> Any:
     """Cache and coalesce identical GETs inside this backend process."""
     cached = _cache.get(cache_key)
@@ -66,7 +67,7 @@ async def cached_get(
 
     async def run() -> Any:
         try:
-            data = await asyncio.to_thread(_fetch, url, headers, None)
+            data = await asyncio.to_thread(_fetch, url, headers, None, timeout)
             cache_result(cache_key, data)
             return data
         finally:
@@ -298,6 +299,7 @@ def _fetch(
     url: str,
     headers: dict[str, str],
     body: bytes | None = None,
+    timeout: float = 20,
 ) -> Any:
     request = urllib.request.Request(
         url,
@@ -313,7 +315,7 @@ def _fetch(
     try:
         with urllib.request.urlopen(
             request,
-            timeout=20,
+            timeout=timeout,
         ) as response:
             return json.loads(
                 response.read().decode("utf-8")

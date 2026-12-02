@@ -22,6 +22,24 @@ class FakeDb:
 
 
 class RouteAccountingTests(unittest.TestCase):
+    def test_neb_holding_uses_the_pool_balance_and_current_quote(self):
+        with patch.object(project_tracking, "private_accounting_profile",
+                          return_value={"rabidNebAddress": "configured-neb-test-address"}), \
+             patch.object(project_tracking, "rabid_neb_miner", return_value={
+                 "known": True, "balance_planck": 250_000_000, "paid_planck": 900_000_000,
+             }), \
+             patch.object(project_tracking, "neb_price", return_value={"quote": {"price": 0.20}}):
+            holding = asyncio.run(project_tracking.neb_holding(None))
+        self.assertEqual(holding, {"quantity": 2.5, "valueUsd": 0.5})
+
+    def test_unknown_neb_pool_balance_stays_unknown(self):
+        with patch.object(project_tracking, "private_accounting_profile",
+                          return_value={"rabidNebAddress": "configured-neb-test-address"}), \
+             patch.object(project_tracking, "rabid_neb_miner", return_value=None), \
+             patch.object(project_tracking, "neb_price", return_value={"quote": None}):
+            holding = asyncio.run(project_tracking.neb_holding(None))
+        self.assertEqual(holding, {"quantity": None, "valueUsd": None})
+
     def test_chart_only_kryptex_sync_preserves_machine_telemetry(self):
         from backend.earnings_dashboard import provider_entries
 

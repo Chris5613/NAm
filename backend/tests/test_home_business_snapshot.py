@@ -2,7 +2,7 @@ import copy
 import unittest
 
 from backend.home_business_snapshot import (
-    NEB_HOLDINGS_KEY, home_business_snapshot, current_live_assets, cash_opening,
+    home_business_snapshot, current_live_assets, cash_opening,
     financial_statement_openings,
 )
 
@@ -47,13 +47,12 @@ class HomeBusinessSnapshotTests(unittest.TestCase):
         self.assertFalse(result["bitcoinIncluded"])
 
     def test_neb_uses_current_valuation_and_preserves_unknown_quotes(self):
-        saved = {**self.saved, NEB_HOLDINGS_KEY: {"quantity": 15.25}}
         original = home_business_snapshot(self.saved, "2026-11", 50)
-        priced = home_business_snapshot(saved, "2026-11", 50, 2.75)
+        priced = home_business_snapshot(self.saved, "2026-11", 50, {"quantity": 15.25, "valueUsd": 2.75})
         self.assertEqual(priced["live"]["neb"], 2.75)
         self.assertEqual(priced["business"]["knownSubtotal"],
                          original["business"]["knownSubtotal"] + 2.75)
-        unpriced = home_business_snapshot(saved, "2026-11", 50)
+        unpriced = home_business_snapshot(self.saved, "2026-11", 50, {"quantity": 15.25, "valueUsd": None})
         self.assertIsNone(unpriced["live"]["neb"])
         self.assertTrue(unpriced["business"]["incomplete"])
 

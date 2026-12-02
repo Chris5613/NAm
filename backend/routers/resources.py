@@ -23,7 +23,6 @@ from ..journal_guard import guard_journal_write
 from ..legacy_income_reconciliation import confirmed_november_sources
 from ..provider_monthly_income import monthly_provider_income
 from ..private_accounting import PRIVATE_ACCOUNTING_KEY, private_accounting_profile
-from ..home_business_snapshot import NEB_HOLDINGS_KEY, neb_quantity
 from ..financial_core import calculate_net_worth, maybe_number as accounting_number
 from ..networth_trends import networth_trends
 from ..monthly_changes_seal import seal_completed_business_months, preserve_locked_business_months
@@ -297,11 +296,6 @@ async def patch_setting(key: str, payload: dict[str, Any], user: User = Depends(
     if current != payload["before"] and current != payload["after"]:
         raise HTTPException(409, "Setting changed in another session. No changes were applied.")
     after = payload["after"]
-    if key == NEB_HOLDINGS_KEY and after is not None:
-        quantity = neb_quantity(after)
-        if quantity is None:
-            raise HTTPException(422, "Enter a valid nonnegative NEB amount.")
-        after = {"quantity": quantity}
     if key == "financials_month_closes_v1":
         try:
             after = protect_closed_financial_months(current, after)

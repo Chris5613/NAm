@@ -17,7 +17,7 @@ class MarketCacheTests(unittest.TestCase):
     def test_identical_gets_share_one_upstream_request(self):
         calls = 0
 
-        def slow_fetch(url, headers, body=None):
+        def slow_fetch(url, headers, body=None, timeout=20):
             nonlocal calls
             calls += 1
             time.sleep(0.05)

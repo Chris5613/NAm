@@ -10,7 +10,7 @@ import { financialCacheKey, readFinancialCacheState, requestFinancialCache, clea
  */
 export function useFinancialFastQuery({
   path, payload, validator, intervalMs = 90000, maxAgeMs = 15000,
-  enabled = true, onFocus = true, refreshVersion = 0,
+  enabled = true, onFocus = true,
 }) {
   const signature = useMemo(
     () => financialCacheKey(path, payload), [path, payload]
@@ -63,7 +63,7 @@ export function useFinancialFastQuery({
     });
     // A fresh cached result already satisfies this request. Do not make a
     // redundant network call on every tab/page remount.
-    if (cached === null || cached.stale || refreshVersion > 0) refresh();
+    if (cached === null || cached.stale) refresh();
     const timer = intervalMs > 0 ? window.setInterval(refresh, intervalMs) : null;
     const refreshOnFocus = () => {
       const current = readFinancialCacheState(signature, maxAgeMs);
@@ -77,6 +77,6 @@ export function useFinancialFastQuery({
     };
   // signature captures exact payload; do not re-fetch for an unstable
   // validator function or an equivalent newly allocated payload object.
-  }, [signature, enabled, path, intervalMs, maxAgeMs, onFocus, refreshVersion]);
+  }, [signature, enabled, path, intervalMs, maxAgeMs, onFocus]);
   return result.signature === signature ? result : { signature, loading: true };
 }

@@ -3,6 +3,8 @@
 Readings are reference data, not independently verified rewards. Currency-price
 moves and transfers must never be silently recorded as mining earnings.
 """
+import asyncio
+from urllib.parse import quote as url_quote
 from datetime import datetime, timezone
 import re
 from math import isfinite
@@ -40,10 +42,9 @@ from ..financial_current_journal import current_financial_ledger
 from ..financial_close_readiness import financial_close_readiness
 from ..financial_historical_ledger import (historical_trial_balance, persisted_historical_trial_inputs,
                                            HISTORICAL_SOURCE_KEYS)
-from ..home_business_snapshot import (
-    NEB_HOLDINGS_KEY, financial_statement_openings, home_business_snapshot, neb_quantity,
-)
-from .market import neb_price
+from ..home_business_snapshot import financial_statement_openings, home_business_snapshot
+from ..private_accounting import private_accounting_profile
+from .market import cached_get, neb_price
 from ..financial_core import evaluate_statement, calculate_net_worth, project_break_even, phone_asset_rows, sum_business_rows
 from ..persisted_income_snapshot import source_income_history, project_history_rows
 from ..manual_income_history import manual_income_for_user
@@ -67,12 +68,40 @@ KRYPTEX_MACHINE_STALE_SECONDS = 5 * 60
 KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
 
 
-async def neb_holding_usd(source, user):
-    quantity = neb_quantity(source.get(NEB_HOLDINGS_KEY))
-    if not quantity:
-        return quantity
-    quote = (await neb_price(user)).get("quote")
-    return number(quantity * quote["price"]) if quote else None
+async def rabid_neb_miner(address):
+    try:
+        miner = await cached_get(
+            "rabid-neb-miner:" + address,
+            "https://pool.rabidmining.com/api/pool/neb/miner/" + url_quote(address, safe=""),
+            {},
+            timeout=5,
+        )
+    except (HTTPException, ValueError):
+        return None
+    return miner if isinstance(miner, dict) else None
+
+
+@router.get("/rabid-neb")
+async def read_rabid_neb(response: Response, user: User = Depends(current_user)) -> dict:
+    """Read the configured NEB miner used by Passive Income."""
+    response.headers["Cache-Control"] = "private, no-store"
+    address = private_accounting_profile()["rabidNebAddress"]
+    return {"miner": await rabid_neb_miner(address) if address else None}
+
+
+async def neb_holding(user):
+    address = private_accounting_profile()["rabidNebAddress"]
+    if not address:
+        return None
+    miner, price = await asyncio.gather(rabid_neb_miner(address), neb_price(user))
+    # Match Passive Income's Owed balance. Paid is cumulative payout history.
+    planck = miner.get("balance_planck") if miner and miner.get("known") else None
+    quantity = planck / 100_000_000 if type(planck) is int and planck >= 0 else None
+    quote = price.get("quote")
+    value = quantity * quote["price"] if quantity is not None and quote else (
+        0 if quantity == 0 else None
+    )
+    return {"quantity": quantity, "valueUsd": value}
 
 
 def setting(db: Session, uid: int, key: str) -> Any:
@@ -419,7 +448,6 @@ async def read_cross_page_integrity(
     pacific = now.astimezone(ZoneInfo("America/Los_Angeles"))
     month, day = pacific.strftime("%Y-%m"), pacific.strftime("%Y-%m-%d")
     keys = (
-        NEB_HOLDINGS_KEY,
         "yield_monthly_snapshots_v1",
         "yield_project_latest_balance_feed_v1",
         "project_income_portfolio_summary_v1",
@@ -479,7 +507,7 @@ async def read_cross_page_integrity(
         values, month, day, bitcoin_usd,
         source_months.get("months"), daily, trackers,
         current_kryptex_daily=current_daily,
-        neb_usd=await neb_holding_usd(values, user),
+        neb_holding=await neb_holding(user),
     )
     response.headers["Cache-Control"] = "private, no-store"
     return {**report, "calculatedAt": now.isoformat()}
@@ -1257,7 +1285,6 @@ async def source_owned_home_business(
     month = datetime.now(timezone.utc).astimezone(
         ZoneInfo("America/Los_Angeles")).strftime("%Y-%m")
     keys = (
-        NEB_HOLDINGS_KEY,
         "monthly_business_changes_v1", "financials_journal_v1",
         "hardware_payback_devices_v1", "financials_unetwork_business_phones_v1",
         "financials_month_closes_v1", "financials_confirmed_movements_v1",
@@ -1283,13 +1310,12 @@ async def source_owned_home_business(
         evidence, None, user_id=user.id, now=now
     )
     btc = valuation.get("bitcoin") or {}
-    result = home_business_snapshot(
-        source, month, btc.get("valueUsd"), await neb_holding_usd(source, user)
-    )
+    holding = await neb_holding(user)
+    result = home_business_snapshot(source, month, btc.get("valueUsd"), holding)
     response.headers["Cache-Control"] = "private, no-store"
     return {
         **result,
-        "nebHolding": source.get(NEB_HOLDINGS_KEY),
+        "nebHolding": holding,
         "cryptoTotalUsd": valuation.get("cryptoTotalUsd"),
         "bitcoinQuoteSource": btc.get("quoteSource"),
         "bitcoinEvidenceComplete": (

@@ -40,7 +40,7 @@ def same(left, right, tolerance=Decimal("0.02")):
 
 def cross_page_integrity(settings, month, today_key, bitcoin_usd,
                          income_months, daily_records, trackers,
-                         current_kryptex_daily=None, neb_usd=None):
+                         current_kryptex_daily=None, neb_holding=None):
     """Audit current saved source state; all comparisons are non-mutating."""
     saved = obj(settings)
     history = {row.get("monthKey"): row for row in arr(income_months)
@@ -173,7 +173,7 @@ def cross_page_integrity(settings, month, today_key, bitcoin_usd,
                   missingEvidence=readiness["missingEvidence"],
                   estimatedAssetRows=readiness["estimatedAssetRows"],
                   unknownAssetRows=readiness["unknownAssetRows"])
-    live = current_live_assets(saved, bitcoin_usd, neb_usd)
+    live = current_live_assets(saved, bitcoin_usd, neb_holding)
     base = financial_balance_rows(month, records, live, devices, month)
     if not obj(records.get(month)).get("locked"):
         base += phone_asset_rows(phones, month)
@@ -199,7 +199,7 @@ def cross_page_integrity(settings, month, today_key, bitcoin_usd,
         "month": month, "entries": ledger["entries"], "rows": base,
         "savedExpenses": saved_expense, "devices": devices, **openings,
     })
-    home = home_business_snapshot(saved, month, bitcoin_usd, neb_usd)
+    home = home_business_snapshot(saved, month, bitcoin_usd, neb_holding)
     compare = ("knownSubtotal", "value", "liabilityValue", "netValue",
                "bankCashValue", "incomplete", "liabilitiesIncomplete")
     differences = [field for field in compare

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "@/lib/apiClient";
 import { fetchWithCors } from "@/lib/cors-proxy";
 
 const pool = "https://pool.rabidmining.com/api/pool";
@@ -55,7 +56,9 @@ export function useRabidMining(nebAddress, prlAddress, today) {
           const base = pool + "/" + coin;
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
           const [miner, pricing] = await Promise.all([
-            read(base + "/miner/" + encodeURIComponent(address), signal),
+            coin === "neb"
+              ? api.get("/api/project-tracking/rabid-neb").then(value => value?.miner)
+              : read(base + "/miner/" + encodeURIComponent(address), signal),
             coin === "neb"
               ? fetchWithCors("/neb-price", { signal }).then(value => value?.quote).catch(() => null)
               : read(base + "/summary", signal).catch(() => null),

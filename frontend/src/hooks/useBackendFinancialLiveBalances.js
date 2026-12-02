@@ -1,10 +1,10 @@
 import { useFinancialFastQuery } from "@/hooks/useFinancialFastQuery";
 
 /** Short-lived cache of backend source-account valuations, never wallet-derived. */
-export function useBackendFinancialLiveBalances(refreshVersion) {
+export function useBackendFinancialLiveBalances() {
   const state = useFinancialFastQuery({
     path: "/api/project-tracking/financial-core/home-business",
-    maxAgeMs: 10000, intervalMs: 30000, refreshVersion,
+    maxAgeMs: 10000, intervalMs: 30000,
     validator: result => result?.sourceOfCalculation === "backend-home-business" &&
       result.live && typeof result.live === "object" &&
       !Array.isArray(result.live) &&
