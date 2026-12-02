@@ -52,6 +52,24 @@ class RouteAccountingTests(unittest.TestCase):
         self.assertAlmostEqual(replaced["NEB_PAID"]["usd"], .942430398)
         self.assertEqual(replaced["PRL"], old["PRL"])
 
+    def test_neb_replays_payout_dates_since_december_1_across_missed_days(self):
+        def sent(time, units):
+            return {"created_unix": datetime.fromisoformat(time).timestamp(),
+                    "amount_planck": units, "status": "sent"}
+
+        miner = {"known": True, "payouts": [
+            sent("2026-12-01T07:59:59+00:00", 90),
+            sent("2026-12-01T08:00:00+00:00", 100),
+            sent("2026-12-03T08:00:00+00:00", 200),
+            sent("2026-12-04T07:59:59+00:00", 300),
+            sent("2026-12-05T08:00:00+00:00", 400),
+        ]}
+        self.assertEqual(project_tracking.neb_paid_units_by_day(miner, "2026-12-05"), {
+            "2026-12-01": 100,
+            "2026-12-03": 500,
+            "2026-12-05": 400,
+        })
+
     def test_rabid_refresh_only_prices_new_credits_and_persists_them(self):
         user = SimpleNamespace(id=1)
         db = Mock()
@@ -86,18 +104,18 @@ class RouteAccountingTests(unittest.TestCase):
         self.assertEqual(db.commit.call_count, 2)
 
 
-    def test_rabid_refresh_backfills_yesterday_without_repricing_today(self):
+    def test_rabid_refresh_backfills_a_missed_date_without_repricing_today(self):
         user = SimpleNamespace(id=1)
-        today, yesterday = "2026-12-02", "2026-12-01"
+        today, missed_day = "2026-12-05", "2026-12-01"
         today_key = project_tracking.RABID_EARNINGS_PREFIX + today
-        yesterday_key = project_tracking.RABID_EARNINGS_PREFIX + yesterday
+        missed_key = project_tracking.RABID_EARNINGS_PREFIX + missed_day
         todays_value = {"NEB_PAID": {"units": 471_215_199, "usd": .80}}
-        saved = {today_key: todays_value, yesterday_key: {"NEB": {"units": 50, "usd": .01}}}
+        saved = {today_key: todays_value, missed_key: {"NEB": {"units": 50, "usd": .01}}}
         db = Mock()
-        db.scalar.side_effect = [1, saved[yesterday_key]]
+        db.scalar.side_effect = [1, saved[missed_key]]
         inputs = {
             today: {"NEB_PAID": (471_215_199, .20)},
-            yesterday: {"NEB_PAID": (214_879_269, .20)},
+            missed_day: {"NEB_PAID": (214_879_269, .20)},
         }
 
         with patch.object(project_tracking, "setting", side_effect=lambda _, uid, key: saved.get(key)), \
@@ -107,7 +125,7 @@ class RouteAccountingTests(unittest.TestCase):
 
         write.assert_called_once()
         _, _, saved_key, updated = write.call_args.args
-        self.assertEqual(saved_key, yesterday_key)
+        self.assertEqual(saved_key, missed_key)
         self.assertNotIn("NEB", updated)
         self.assertEqual(updated["NEB_PAID"]["units"], 214_879_269)
         self.assertAlmostEqual(updated["NEB_PAID"]["usd"], .429758538)

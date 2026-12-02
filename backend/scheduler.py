@@ -22,6 +22,8 @@ from .monthly_changes_seal import seal_completed_business_months
 from .financial_balance_rows import archive_month_end_assets
 from .financial_core import maybe_number
 from .legacy_income_reconciliation import confirmed_november_sources
+from .private_accounting import private_accounting_profile
+from .routers.project_tracking import RABID_EARNINGS_PREFIX, refresh_rabid_earnings
 
 _scheduler_task: asyncio.Task | None = None
 _leader = False
@@ -399,6 +401,21 @@ def run_daily_snapshot_attempt(now: datetime, day: str) -> bool:
     return True
 
 
+async def poll_neb_payouts(day: str) -> None:
+    if not private_accounting_profile()["rabidNebAddress"]:
+        return
+    with SessionLocal() as db:
+        user_ids = db.scalars(select(Setting.user_id).where(
+            Setting.key.startswith(RABID_EARNINGS_PREFIX, autoescape=True),
+            Setting.value.has_key("NEB_PAID"),
+        ).distinct()).all()
+    for user_id in user_ids:
+        with SessionLocal() as db:
+            user = db.get(User, user_id)
+            if user is not None:
+                await refresh_rabid_earnings(user, db, day, include_prl=False)
+
+
 async def scheduler_loop() -> None:
     global _last_daily_key, _last_daily_attempt, _last_project_day, _last_catchup_check, _last_yield_poll, _last_month_reconcile, _leader
     connection = None
@@ -461,6 +478,10 @@ async def scheduler_loop() -> None:
                     await asyncio.to_thread(poll_all_users)
                 except Exception:
                     log.exception("Lulo / Loopscale source polling failed")
+                try:
+                    await poll_neb_payouts(day)
+                except Exception:
+                    log.exception("NEB payout polling failed; will retry")
             # Repair snapshots even with no browser connected. This only
             # corrects four authoritative provider rows and is idempotent.
             if (_last_month_reconcile is None or
