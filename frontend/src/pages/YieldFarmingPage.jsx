@@ -1355,6 +1355,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     .map(([name, amount]) => ({ name, amount: Number(amount) || 0 }))
     .sort((a, b) => b.amount - a.amount);
   const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);
+  const todayEarningsLabel = visibleEarningsTotal == null ? "—" : formatCurrency(visibleEarningsTotal);
   const activeCount = activeProgramCards.length;
   // Today's Honeygain amount is growth observed since the first extension
   // reading today, NOT the accumulated JumpTask wallet balance.
@@ -1367,20 +1368,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     ...(honeygainTodayUsd == null ? [] :
       [{name:"Honeygain", amount:honeygainTodayUsd, precision:2}]),
   ].sort((a,b) => b.amount - a.amount);
-  // The daily chart is dated receipts; month-end income is the separately
-  // booked provider ledger. Do not silently count provisional Lulo/Loopscale
-  // receipts in the yearly accounting total.
-  const thisMonthEarned = backendEarnings?.monthTotalUsd ?? null;
-  const monthAccounting = backendEarnings?.monthAccountingComparison;
-  const thisMonthBooked = monthAccounting?.status !== "invalid-snapshot" &&
-    Number.isFinite(monthAccounting?.bookedTotalUsd)
-      ? monthAccounting.bookedTotalUsd : null;
-  // The chart headline must use the same booked total as the yearly November
-  // point once the backend confirms parity (a sub-cent source rounding
-  // difference is allowed). Keep daily detail rows unchanged for auditability.
-  const thisMonthHeadline = thisMonthBooked != null &&
-    Math.abs(monthAccounting?.differenceUsd ?? Infinity) <= 0.02
-      ? thisMonthBooked : thisMonthEarned;
   const currentMonthSources = backendEarnings?.monthlySources || {};
   const chartSourceTotalsForDay = key =>
     backendEarnings?.days?.find(row => row.key === key)?.sources || {};
@@ -1939,17 +1926,21 @@ const summary =
         <section className="flex min-w-0 flex-col rounded-2xl border border-[#242b33] bg-[#0d1014] p-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-[14px] font-semibold">{earningsChartRange === "monthly" &&
-                thisMonthBooked != null && Math.abs(monthAccounting.differenceUsd) > 0.02
-                  ? "Dated Earnings This Month"
-                  : `Earnings ${earningsChartRange === "monthly" ? "This Month"
-                    : earningsChartRange === "weekly" ? "This Week"
-                    : earningsChartRange === "allYears" ? "All Years"
-                     : earningsChartYear === todayKey.slice(0, 4) ? "This Year" : earningsChartYear}`}</h2>
+              <h2 className="text-[14px] font-semibold">{earningsChartRange === "monthly"
+                ? "Dated Earnings This Month"
+                : `Earnings ${earningsChartRange === "weekly" ? "This Week"
+                  : earningsChartRange === "allYears" ? "All Years"
+                  : earningsChartYear === todayKey.slice(0, 4) ? "This Year" : earningsChartYear}`}</h2>
               <div className="mt-1 text-[22px] font-semibold tabular-nums text-emerald-400"
-                title={backendEarnings?.fullyVerified === false
-                  ? "Includes legacy receipts awaiting provider reconciliation"
-                  : undefined}>{(earningsChartRange === "monthly" && thisMonthEarned == null) || (earningsChartRange === "weekly" && weekEarnings == null) || (earningsChartRange === "yearly" && thisYearEarned == null) || (earningsChartRange === "allYears" && allYearsEarned == null) ? "—" : formatCurrency(earningsChartRange === "monthly" ? thisMonthHeadline : earningsChartRange === "weekly" ? weekEarnings : earningsChartRange === "allYears" ? allYearsEarned : thisYearEarned)}</div>
+                title={earningsChartRange === "monthly"
+                  ? "Mirrors Today’s Earnings"
+                  : backendEarnings?.fullyVerified === false
+                    ? "Includes legacy receipts awaiting provider reconciliation" : undefined}>
+                {earningsChartRange === "monthly" ? todayEarningsLabel
+                  : earningsChartRange === "weekly" ? (weekEarnings == null ? "—" : formatCurrency(weekEarnings))
+                  : earningsChartRange === "allYears" ? (allYearsEarned == null ? "—" : formatCurrency(allYearsEarned))
+                  : thisYearEarned == null ? "—" : formatCurrency(thisYearEarned)}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <div className="flex rounded-lg border border-[#303842] bg-[#13181e] p-0.5" aria-label="Earnings chart period">
@@ -2152,7 +2143,7 @@ const summary =
 
                 <div className="flex items-center justify-between border-t border-white/10 pt-2 text-xs">
                   <span className="font-medium">Total</span>
-                  <span className="font-semibold tabular-nums">{visibleEarningsTotal == null ? "—" : formatCurrency(visibleEarningsTotal)}</span>
+                  <span className="font-semibold tabular-nums">{todayEarningsLabel}</span>
                 </div>
               </div>
             ) : (
