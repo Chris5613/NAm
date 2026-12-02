@@ -2,6 +2,7 @@ const HUB = "https://hub.acurast.com";
 const NAM = "https://nam-qyn8.onrender.com";
 const ALARM = "acurast-balance-sync";
 const PAUSE_MS = 1000;
+const HUB_SETTLE_MS = 10_000;
 let running = false;
 
 function readHubBalance() {
@@ -88,12 +89,20 @@ async function syncBalance() {
     const { ownedAcurastSyncTabs } = await chrome.storage.session.get("ownedAcurastSyncTabs");
     await closeTabs(ownedAcurastSyncTabs || []);
     const hubTab = await open(HUB + "/dashboard");
-    let balanceAcu;
+    let balanceAcu = null;
+    let waitedForHub = false;
     for (let attempt = 0; attempt < 24; attempt++) {
       const tab = await chrome.tabs.get(hubTab);
+      balanceAcu = null;
       if (tab.status === "complete") {
+        if (!waitedForHub) {
+          await new Promise(resolve => setTimeout(resolve, HUB_SETTLE_MS));
+          waitedForHub = true;
+        }
         balanceAcu = await runInTab(hubTab, readHubBalance);
-        if (Number.isFinite(balanceAcu)) break;
+        // The dashboard can display zero while the wallet balance is loading.
+        // Keep polling for the rest of the window before accepting a zero.
+        if (Number.isFinite(balanceAcu) && balanceAcu > 0) break;
       }
       await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
     }
