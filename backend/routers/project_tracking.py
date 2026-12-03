@@ -67,6 +67,7 @@ KRYPTEX_TRACKER_KEY = "project_income_kryptex_tracker_v1"
 KRYPTEX_MACHINE_STALE_SECONDS = 5 * 60
 KRYPTEX_MACHINE_RETENTION_SECONDS = 24 * 60 * 60
 ACURAST_BALANCE_KEY = "acurast_balance_v1"
+ACURAST_DAILY_PREFIX = "acurast_daily_balance_v1_"
 ACURAST_OPENING_KEY = "acurast_opening_earnings_v1"
 
 
@@ -651,6 +652,10 @@ async def read_cross_page_integrity(
         neb_holding=await neb_holding(user),
         rabid_daily_usd=recorded_rabid_earnings(db, user.id, earliest.isoformat(), day),
         acurast_opening=values.get(ACURAST_OPENING_KEY),
+        acurast_daily_usd=recorded_acurast_earnings(
+            db, user.id, earliest.isoformat(), day,
+            setting(db, user.id, ACURAST_BALANCE_KEY), values.get(ACURAST_OPENING_KEY),
+        ),
     )
     response.headers["Cache-Control"] = "private, no-store"
     return {**report, "calculatedAt": now.isoformat()}
@@ -756,6 +761,44 @@ async def receive_latest(payload: dict, user: User = Depends(current_user),
             "receivedAt": now.isoformat()}
 
 
+def recorded_acurast_earnings(db, user_id, start, end, observation, opening):
+    from datetime import date
+
+    preceding_day = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+    rows = db.execute(select(Setting.key, Setting.value).where(
+        Setting.user_id == user_id,
+        Setting.key >= ACURAST_DAILY_PREFIX + preceding_day,
+        Setting.key <= ACURAST_DAILY_PREFIX + end,
+    )).all()
+    snapshots = {key.removeprefix(ACURAST_DAILY_PREFIX): value for key, value in rows}
+    opening = opening or {}
+    observation = observation or {}
+    opening_day = opening.get("date")
+    if opening_day and opening_day not in snapshots:
+        snapshots[opening_day] = {"balanceAcu": observation.get("startingBalanceAcu")}
+
+    observed = timestamp(observation.get("observedAt"))
+    if observed:
+        observed_day = observed.astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
+        snapshot = snapshots.setdefault(observed_day, observation.copy())
+        balance = number(observation.get("balanceAcu"))
+        usd = number(observation.get("balanceUsd"))
+        if snapshot.get("priceUsd") is None and balance and usd is not None:
+            snapshot["priceUsd"] = usd / balance
+
+    earnings = {}
+    for day, snapshot in snapshots.items():
+        if not start <= day <= end:
+            continue
+        prior_day = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        prior = number(snapshots.get(prior_day, {}).get("balanceAcu"))
+        balance = number(snapshot.get("balanceAcu"))
+        price = number(snapshot.get("priceUsd"))
+        if prior is not None and balance is not None and price is not None:
+            earnings[day] = round(max(0, balance - prior) * price, 8)
+    return earnings
+
+
 @router.post("/acurast/observe")
 async def receive_acurast_balance(
     payload: dict, user: User = Depends(current_user), db: Session = Depends(get_db),
@@ -767,10 +810,24 @@ async def receive_acurast_balance(
         now - timedelta(minutes=5) <= observed <= now + timedelta(seconds=30)
     ):
         raise HTTPException(status_code=422, detail="A recent ACU balance is required.")
+    price = await acurast_price_usd()
+    pacific = ZoneInfo("America/Los_Angeles")
+    day = observed.astimezone(pacific).date().isoformat()
     db.scalar(select(User).where(User.id == user.id).with_for_update())
     previous = setting(db, user.id, ACURAST_BALANCE_KEY) or {}
     prior_observation = timestamp(previous.get("observedAt"))
     if prior_observation is None or observed > prior_observation:
+        if prior_observation:
+            prior_day = prior_observation.astimezone(pacific).date().isoformat()
+            prior_key = ACURAST_DAILY_PREFIX + prior_day
+            if prior_day != day and setting(db, user.id, prior_key) is None:
+                save_setting(db, user.id, prior_key, previous)
+        day_key = ACURAST_DAILY_PREFIX + day
+        previous_daily = setting(db, user.id, day_key) or {}
+        save_setting(db, user.id, day_key, {
+            "balanceAcu": balance,
+            "priceUsd": price if price is not None else previous_daily.get("priceUsd"),
+        })
         save_setting(db, user.id, ACURAST_BALANCE_KEY, {
             "balanceAcu": balance, "observedAt": observed.isoformat(),
             "startingBalanceAcu": previous.get("startingBalanceAcu")
@@ -1003,6 +1060,10 @@ async def earnings_dashboard(
     dashboard = build_backend_earnings_dashboard(
         month, today.isoformat(), daily, trackers,
         rabid_daily_usd=rabid_daily, acurast_opening=acurast_opening,
+        acurast_daily_usd=recorded_acurast_earnings(
+            db, user.id, min(start, today - timedelta(days=7)).isoformat(),
+            max(end, today).isoformat(), acurast, acurast_opening,
+        ),
     )
     # The Bixberry and Honeygain cards use the SAME authenticated, cached
     # dashboard response as other projects. These are saved BALANCE

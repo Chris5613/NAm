@@ -35,6 +35,7 @@ SERVER_OWNED_SETTING_KEYS = frozenset({
 })
 
 SERVER_OWNED_SETTING_PREFIXES = (
+    "acurast_daily_balance_v1_",
     "yield_lulo_cutover_backup_v1_",
     "yield_project_balance_backup_",
     "yield_server_daily_income_",

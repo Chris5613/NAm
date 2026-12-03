@@ -36,7 +36,8 @@ def mapping(raw):
     return raw if isinstance(raw, dict) else {}
 
 
-def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acurast_opening_usd=None):
+def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acurast_opening_usd=None,
+                     acurast_earned_usd=None):
     """Compute today's providers on the server; label unverifiable legacy rows."""
     previous = mapping(mapping(server_record).get("sources"))
     sources = {}
@@ -55,6 +56,7 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
         provenance[provider] = evidence_type
 
     overwrite("Neb", rabid_earned_usd, "recorded-rabid-pool-rewards")
+    overwrite("Acurast", acurast_earned_usd, "recorded-acurast-balance-change")
     overwrite("Acurast", acurast_opening_usd, "acurast-opening-balance")
 
     k = mapping(trackers.get("Kryptex"))
@@ -127,7 +129,7 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
 
 
 def build_backend_earnings_dashboard(month, today_key, records, trackers, now=None, *,
-                                    rabid_daily_usd=None, acurast_opening=None):
+                                    rabid_daily_usd=None, acurast_opening=None, acurast_daily_usd=None):
     """All chart math, time slicing, current-day/weekly/monthly totals in Python.
 
     Returned months include null for missing/unrecorded days. Never use
@@ -144,6 +146,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
 
     rabid_daily_usd = mapping(rabid_daily_usd)
     acurast_opening = mapping(acurast_opening)
+    acurast_daily_usd = mapping(acurast_daily_usd)
     cache = {}
     def day_row(day):
         if day in cache:
@@ -152,6 +155,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         computed = provider_entries(
             day, record, trackers,
             rabid_earned_usd=rabid_daily_usd.get(day),
+            acurast_earned_usd=acurast_daily_usd.get(day),
             acurast_opening_usd=acurast_opening.get("amountUsd")
             if acurast_opening.get("date") == day else None,
         )
