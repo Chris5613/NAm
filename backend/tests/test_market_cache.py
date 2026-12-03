@@ -49,6 +49,17 @@ class MarketCacheTests(unittest.TestCase):
             market.cache_result(str(i), i)
         self.assertEqual(len(market._cache), market.CACHE_MAX_ENTRIES)
 
+    def test_acurast_uses_a_fresh_kraken_trade_when_coingecko_is_unavailable(self):
+        now = time.time()
+        kraken = {"error": [], "result": {"ACUUSD": [["0.1092", "10", now - 5]]}}
+        with patch.object(market, "cached_get", side_effect=[HTTPException(429), kraken]) as get:
+            self.assertEqual(asyncio.run(market.acurast_price_usd()), 0.1092)
+            self.assertIn("pair=ACUUSD", get.await_args.args[1])
+
+        kraken["result"]["ACUUSD"][0][2] = now - 901
+        with patch.object(market, "cached_get", side_effect=[{}, kraken]):
+            self.assertIsNone(asyncio.run(market.acurast_price_usd()))
+
     def test_neb_price_selects_freshest_quote_and_falls_back(self):
         now = int(time.time())
         gecko = {"neural-engine-byte": {"usd": 0.20, "last_updated_at": now - 60}}

@@ -79,20 +79,37 @@ async def cached_get(
 
 
 async def acurast_price_usd() -> float | None:
+    def fresh_price(price, observed_at):
+        age = time.time() - observed_at
+        if isfinite(price) and price > 0 and -60 <= age <= 900:
+            return price
+        return None
+
     try:
         quotes = await cached_get(
             "acurast-price:coingecko",
             "https://api.coingecko.com/api/v3/simple/price"
             "?ids=acurast&vs_currencies=usd&include_last_updated_at=true",
             {},
-            timeout=5,
+            timeout=4,
         )
         quote = quotes["acurast"]
-        usd = quote["usd"]
-        age = time.time() - quote["last_updated_at"]
-        if type(usd) in (int, float) and isfinite(usd) and usd > 0 and -60 <= age <= 900:
-            return usd
+        if type(quote["usd"]) in (int, float):
+            price = fresh_price(quote["usd"], quote["last_updated_at"])
+            if price is not None:
+                return price
     except (HTTPException, KeyError, TypeError, ValueError, OverflowError):
+        pass
+
+    try:
+        trades = await cached_get(
+            "acurast-price:kraken", "https://api.kraken.com/0/public/Trades?pair=ACUUSD&count=1",
+            {}, timeout=4,
+        )
+        if not trades["error"]:
+            latest = trades["result"]["ACUUSD"][-1]
+            return fresh_price(float(latest[0]), latest[2])
+    except (HTTPException, IndexError, KeyError, TypeError, ValueError, OverflowError):
         pass
     return None
 

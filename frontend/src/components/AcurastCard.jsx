@@ -18,7 +18,7 @@ export default function AcurastCard({ balance, balanceUsd, logo, onLogoChange })
           <div className="min-w-0 flex-1">
             <div className="truncate text-[12px] font-semibold">Acurast</div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">
-              {Number.isFinite(balanceUsd) ? formatCurrency(balanceUsd) : "—"}
+              {Number.isFinite(balanceUsd) ? formatCurrency(balanceUsd) : amount}
             </div>
           </div>
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
