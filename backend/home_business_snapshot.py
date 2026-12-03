@@ -138,7 +138,7 @@ def financial_statement_openings(settings, month):
     }
 
 
-def home_business_snapshot(settings, month, bitcoin_usd=None, neb_holding=None):
+def home_business_snapshot(settings, month, bitcoin_usd=None, neb_holding=None, *, as_of=None):
     records = obj(settings.get("monthly_business_changes_v1"))
     journal = arr(settings.get("financials_journal_v1"))
     hardware = arr(settings.get("hardware_payback_devices_v1"))
@@ -158,7 +158,8 @@ def home_business_snapshot(settings, month, bitcoin_usd=None, neb_holding=None):
     if not obj(records.get(month)).get("locked"):
         base += phone_asset_rows(phones, month)
     base = with_journal_equipment(
-        base, journal, month, bool(obj(records.get(month)).get("locked")))
+        base, journal, month, bool(obj(records.get(month)).get("locked")), as_of=as_of,
+    )
     manual = [entry for entry in journal if isinstance(entry, dict) and
               str(entry.get("date") or "").startswith(month)]
     approved = settings.get("financials_confirmed_movements_v1")

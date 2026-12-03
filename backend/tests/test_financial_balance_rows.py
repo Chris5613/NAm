@@ -6,6 +6,19 @@ from backend.financial_balance_rows import (
 
 
 class NebOpeningBalanceTests(unittest.TestCase):
+    def test_open_month_values_keep_previous_depreciation_until_month_end(self):
+        rows = [
+            {"id": "existing", "name": "GPU", "category": "equipment",
+             "start": 95, "end": 90, "depreciation": 5},
+            {"id": "new", "name": "Phone", "category": "equipment",
+             "start": 0, "end": 99, "depreciation": 1},
+        ]
+        before = with_journal_equipment(rows, [], "2026-12", as_of="2026-12-30")
+        closing = with_journal_equipment(rows, [], "2026-12", as_of="2026-12-31")
+        self.assertEqual([row["end"] for row in before], [95, 100])
+        self.assertEqual([row["depreciation"] for row in before], [0, 0])
+        self.assertEqual(closing, rows)
+
     def test_confirmed_zero_opening_is_only_used_for_neb_in_december(self):
         def neb_row(month, records):
             rows = financial_balance_rows(month, records, {"neb": 0.84}, [], month)

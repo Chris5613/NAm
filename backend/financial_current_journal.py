@@ -72,7 +72,7 @@ def current_financial_ledger(data):
         approved_movements = movement_entries(
             movements, month, posted_ids, manual)
         expenses = project_automatic_expenses(
-            month, rows, manual, data.get("autoPower", 0))
+            month, rows, manual, data.get("autoPower", 0), as_of=today_key)
         entries = (manual_entries + sequence(income.get("entries")) +
                    approved_movements + sequence(expenses.get("entries")))
     if month == CUTOFF:

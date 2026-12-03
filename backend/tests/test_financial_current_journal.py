@@ -39,6 +39,7 @@ def fixture():
 class CurrentFinancialJournalTests(unittest.TestCase):
     def test_assembles_income_movement_and_depreciation_once(self):
         data = fixture()
+        data["todayKey"] = "2026-11-30"
         original = copy.deepcopy(data)
         result = current_financial_ledger(data)
         rows = result["entries"]
@@ -49,11 +50,21 @@ class CurrentFinancialJournalTests(unittest.TestCase):
         self.assertEqual(ids.count("synced-income:2026-11:kryptex"), 1)
         self.assertEqual(ids.count("synced-income:2026-11:salad"), 1)
         self.assertAlmostEqual(-activity(rows, "revenue"), 10)
+        depreciation = next(row for row in rows if row["id"] == "auto-depreciation:2026-11")
+        self.assertEqual(depreciation["date"], "2026-11-30")
         self.assertAlmostEqual(activity(rows, "depreciation"), 5)
         self.assertEqual(result["sourceOfCalculation"],
                          "backend-current-financial-ledger-v1")
         self.assertFalse(result["financialLedgerMutated"])
         self.assertEqual(data, original)
+
+    def test_open_month_defers_automatic_depreciation_until_the_last_day(self):
+        data = fixture()
+        data["todayKey"] = "2026-11-29"
+        result = current_financial_ledger(data)
+        self.assertNotIn("auto-depreciation:2026-11", {row["id"] for row in result["entries"]})
+        self.assertEqual(result["automaticExpenses"]["autoDepreciationUsd"], 0)
+        self.assertAlmostEqual(-activity(result["entries"], "revenue"), 10)
 
     def test_posted_manual_provider_income_does_not_double_credit(self):
         data = fixture()

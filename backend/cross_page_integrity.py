@@ -179,7 +179,8 @@ def cross_page_integrity(settings, month, today_key, bitcoin_usd,
     if not obj(records.get(month)).get("locked"):
         base += phone_asset_rows(phones, month)
     base = with_journal_equipment(
-        base, journal, month, bool(obj(records.get(month)).get("locked")))
+        base, journal, month, bool(obj(records.get(month)).get("locked")), as_of=today_key,
+    )
     manual = [row for row in journal if isinstance(row, dict) and
               str(row.get("date") or "").startswith(month)]
     estimates = obj(obj(saved.get("financials_power_estimates_v1")).get(month))
@@ -200,7 +201,7 @@ def cross_page_integrity(settings, month, today_key, bitcoin_usd,
         "month": month, "entries": ledger["entries"], "rows": base,
         "savedExpenses": saved_expense, "devices": devices, **openings,
     })
-    home = home_business_snapshot(saved, month, bitcoin_usd, neb_holding)
+    home = home_business_snapshot(saved, month, bitcoin_usd, neb_holding, as_of=today_key)
     compare = ("knownSubtotal", "value", "liabilityValue", "netValue",
                "bankCashValue", "incomplete", "liabilitiesIncomplete")
     differences = [field for field in compare

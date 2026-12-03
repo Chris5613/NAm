@@ -297,8 +297,17 @@ def build_statement_rows(base_rows, ledger_entries, cash_opening=None,
     return rows
 
 
+def month_end_day(month):
+    year, number = map(int, month.split("-"))
+    return f"{month}-{monthrange(year, number)[1]:02d}"
+
+
+def depreciation_due(month, as_of):
+    return as_of is None or as_of >= month_end_day(month)
+
+
 def project_automatic_expenses(month, base_rows, ledger_entries,
-                               auto_power=0, min_month="2026-09"):
+                               auto_power=0, min_month="2026-09", *, as_of=None):
     """Generate read-only depreciation and documented electricity estimates.
 
     No direct financial posting. Existing manual depreciation is netted out;
@@ -313,13 +322,16 @@ def project_automatic_expenses(month, base_rows, ledger_entries,
                           if isinstance(row, dict) and
                           row.get("category") == "equipment"))
     manual = cents(activity(ledger_entries, "depreciation"))
-    adjustment = max(0, cents(scheduled - manual))
+    adjustment = (
+        max(0, cents(scheduled - manual))
+        if month >= min_month and depreciation_due(month, as_of) else 0
+    )
     nominal_power = max(0, cents(auto_power))
     entries = []
-    if month >= min_month and adjustment > 0:
+    if adjustment > 0:
         entries.append({
             "id": "auto-depreciation:" + month,
-            "date": month + "-28",
+            "date": month_end_day(month),
             "description": "Monthly equipment depreciation",
             "lines": [
                 {"account": "depreciation", "debit": adjustment, "credit": 0},
@@ -344,7 +356,7 @@ def project_automatic_expenses(month, base_rows, ledger_entries,
         "month": month,
         "scheduledDepreciationUsd": scheduled,
         "manualDepreciationUsd": manual,
-        "autoDepreciationUsd": adjustment if month >= min_month else 0,
+        "autoDepreciationUsd": adjustment,
         "powerEstimateUsd": nominal_power if month >= min_month else 0,
         "entries": entries,
     }

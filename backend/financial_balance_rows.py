@@ -7,7 +7,9 @@ from newly registered devices unless an explicit known alias agrees.
 from copy import deepcopy
 from datetime import date
 import re
-from .financial_core import equipment_schedule, cents, number, maybe_number, activity
+from .financial_core import (
+    activity, cents, depreciation_due, equipment_schedule, maybe_number, number,
+)
 
 
 def array(raw):
@@ -277,7 +279,7 @@ def financial_balance_rows(month, records, live, devices, current_month):
     return ordinary + deduped
 
 
-def with_journal_equipment(base_rows, journal, month, locked=False):
+def with_journal_equipment(base_rows, journal, month, locked=False, *, as_of=None):
     rows = deepcopy(array(base_rows))
     if locked:
         return rows
@@ -376,6 +378,13 @@ def with_journal_equipment(base_rows, journal, month, locked=False):
             row.update({"end": 0, "depreciation": 0, "retired": True,
                         "retirementMonth": disposal_month})
             break
+    if not depreciation_due(month, as_of):
+        for row in rows:
+            depreciation = number(row.get("depreciation"))
+            if row.get("category") == "equipment" and depreciation > 0 and row.get("end") is not None:
+                # Restore only this month's charge. Carry forward prior depreciation.
+                row["end"] = cents(number(row["end"]) + depreciation)
+                row["depreciation"] = 0
     return rows
 
 

@@ -1375,7 +1375,8 @@ async def evaluate_financial_asset_rows(
 ) -> dict:
     """Nonposting backend Balance Sheet asset construction and equipment joins."""
     month = payload.get("month")
-    current = payload.get("currentMonth") or current_keys()[1]
+    today = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Los_Angeles")).date()
+    current = payload.get("currentMonth") or today.strftime("%Y-%m")
     if (not isinstance(month, str) or not
             re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month)):
         raise HTTPException(status_code=422, detail="Invalid reporting month")
@@ -1393,7 +1394,7 @@ async def evaluate_financial_asset_rows(
         locked = bool((records.get(month) or {}).get("locked"))
         if not locked:
             rows += phone_asset_rows(payload.get("phones") or [], month)
-        rows = with_journal_equipment(rows, journal, month, locked)
+        rows = with_journal_equipment(rows, journal, month, locked, as_of=today.isoformat())
     except (ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=422, detail="Invalid financial asset record") from exc
     return {
@@ -1485,8 +1486,8 @@ async def source_owned_home_business(
     Uses the existing authenticated wallet valuation for consistent current
     BTC quantity and quote, without relabeling portfolio balances as income.
     """
-    month = datetime.now(timezone.utc).astimezone(
-        ZoneInfo("America/Los_Angeles")).strftime("%Y-%m")
+    pacific_today = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Los_Angeles")).date()
+    month = pacific_today.strftime("%Y-%m")
     keys = (
         "monthly_business_changes_v1", "financials_journal_v1",
         "hardware_payback_devices_v1", "financials_unetwork_business_phones_v1",
@@ -1514,7 +1515,9 @@ async def source_owned_home_business(
     )
     btc = valuation.get("bitcoin") or {}
     holding = await neb_holding(user)
-    result = home_business_snapshot(source, month, btc.get("valueUsd"), holding)
+    result = home_business_snapshot(
+        source, month, btc.get("valueUsd"), holding, as_of=pacific_today.isoformat(),
+    )
     response.headers["Cache-Control"] = "private, no-store"
     return {
         **result,
