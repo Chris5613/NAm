@@ -1327,6 +1327,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   useServerDailyIncome(todayKey, dailySourceTotals, mergeHighWaterSources);
   const datedMonth = buildDatedMonthDisplay(backendEarnings, todayKey);
   const monthlyChartData = datedMonth.days;
+  const monthlyPointCount = monthlyChartData.filter(day => !day.future && Number.isFinite(day.value)).length;
   const monthlyEarningsLabel = datedMonth.month ? formatCurrency(datedMonth.month.total) : "—";
   const chartProjectIncome = datedMonth.month ? [
     ...projectIncome.filter(month => month.monthKey !== datedMonth.month.monthKey),
@@ -1984,7 +1985,7 @@ const summary =
                     isAnimationActive={false}
                   >
                     <LabelList dataKey="value" position="top" offset={12}
-                      angle={datedMonthValues.length > 14 ? -60 : 0}
+                      angle={monthlyPointCount > 14 ? -60 : 0}
                       formatter={value => value == null ? "" : formatCurrency(value)}
                       style={{fill:"#c7f9e5",fontSize:10,fontWeight:600,pointerEvents:"none"}} />
                   </Area>
