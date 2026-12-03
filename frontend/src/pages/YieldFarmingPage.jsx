@@ -6,7 +6,7 @@ import { useRollerCoinExtension } from "../hooks/useRollerCoinExtension";
 import { useKryptexExtension } from "../hooks/useKryptexExtension";
 import { useUnetworkExtension } from "../hooks/useUnetworkExtension";
 import { useSaladExtension } from "../hooks/useSaladExtension";
-import { buildSelectedEarningsBreakdown, buildAnnualEarningsBreakdown, todayProjectsDisplayTotal, honeygainObservedDailyUsd } from "../lib/earningsDisplay";
+import { buildSelectedEarningsBreakdown, buildAnnualEarningsBreakdown, buildDatedMonthDisplay, todayProjectsDisplayTotal, honeygainObservedDailyUsd } from "../lib/earningsDisplay";
 import { useBackendEarningsDashboard } from "@/hooks/useBackendEarningsDashboard";
 import { backendYieldIncomeRows } from "@/lib/backendYieldIncomeRows";
 import { useServerDailyIncome } from "../hooks/useServerDailyIncome";
@@ -1307,11 +1307,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const sourceTotalsForDay = key =>
     buildSourceTotalsForDay(key, sourceTotalsContext);
 
-  // All chart and history surfaces use the same booked monthly ledger.
-  // The retired browser-side Lulo reconciliation must not be reapplied:
-  // it can duplicate the provider's already-booked monthly rewards.
-  const chartProjectIncome = projectIncome;
-
   const hasServerToday = backendEarnings?.todayKey === todayKey;
   const todayEarnings = hasServerToday ? backendEarnings.todayTotalUsd : null;
   const displayDailySourceTotals = hasServerToday ? (backendEarnings.todaySources || {}) : {};
@@ -1330,26 +1325,13 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // Legacy extension observations are ingested for recovery only; all
   // financial values displayed on this page come from the backend ledger.
   useServerDailyIncome(todayKey, dailySourceTotals, mergeHighWaterSources);
-  // Honeygain's JumpTask credits are accumulated wallet balance, NOT
-  // earnings in the minutes since midnight. The separate project card
-  // displays the balance, but all earnings panels use only dated receipts.
-  const monthlyChartData = (backendEarnings?.days || []).map(day => {
-    if (day.value == null || day.future) return day;
-    const entries = Object.entries(day.sources || {})
-      .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
-        amount != null && Number.isFinite(Number(amount)));
-    const earnings = entries.length
-      ? entries.reduce((sum, [, amount]) => sum + Number(amount), 0)
-      : Number(day.value) || 0;
-    return { ...day, value: earnings +
-      (honeygainObservedDailyUsd(backendEarnings, day.key) ?? 0) };
-  });
-  const datedMonthValues = monthlyChartData
-    .filter(day => !day.future && Number.isFinite(day.value))
-    .map(day => day.value);
-  const monthlyEarningsLabel = datedMonthValues.length
-    ? formatCurrency(datedMonthValues.reduce((sum, value) => sum + value, 0))
-    : "—";
+  const datedMonth = buildDatedMonthDisplay(backendEarnings, todayKey);
+  const monthlyChartData = datedMonth.days;
+  const monthlyEarningsLabel = datedMonth.month ? formatCurrency(datedMonth.month.total) : "—";
+  const chartProjectIncome = datedMonth.month ? [
+    ...projectIncome.filter(month => month.monthKey !== datedMonth.month.monthKey),
+    datedMonth.month,
+  ] : projectIncome;
   const todayBreakdown = Object.entries({ Kryptex: null, ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
       (name === "Kryptex" || name === "Neb" || Number(amount) !== 0))
@@ -1361,40 +1343,24 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // Today's Honeygain amount is growth observed since the first extension
   // reading today, NOT the accumulated JumpTask wallet balance.
   const honeygainTodayUsd = honeygainObservedDailyUsd(backendEarnings, todayKey);
-  const honeygainSelectedDayUsd = selectedEarningsPoint?.range === "monthly"
-    ? honeygainObservedDailyUsd(backendEarnings, selectedEarningsPoint.key)
-    : null;
   const todayBreakdownWithHoneygain = [
     ...todayBreakdown,
     ...(honeygainTodayUsd == null ? [] :
       [{name:"Honeygain", amount:honeygainTodayUsd, precision:2}]),
   ].sort((a,b) => b.amount - a.amount);
-  const currentMonthSources = backendEarnings?.monthlySources || {};
-  const chartSourceTotalsForDay = key =>
-    backendEarnings?.days?.find(row => row.key === key)?.sources || {};
-  const recordedBreakdown = buildSelectedEarningsBreakdown({
+  const chartSourceTotalsForDay = key => {
+    const days = earningsChartRange === "monthly" ? monthlyChartData : backendEarnings?.days;
+    return days?.find(row => row.key === key)?.sources || {};
+  };
+  const selectedBreakdown = buildSelectedEarningsBreakdown({
     selection: selectedEarningsPoint, earningsChartRange,
     projectIncome: chartProjectIncome, stockPayouts: {}, todayKey,
     luloUtcDay: currentLuloUtc.utcDay, hasLuloProjects: luloProjects.length > 0,
-    sourceTotalsForDay: chartSourceTotalsForDay, currentMonthSources,
+    sourceTotalsForDay: chartSourceTotalsForDay,
+    currentMonthSources: datedMonth.month ? datedMonth.sources : null,
     annualUndated: backendEarnings?.incomeHistory?.annualUndated || [],
     annualReconciliations: backendEarnings?.incomeHistory?.annualReconciliations || [],
   });
-  // Chart and popup use the identical observed daily Honeygain increment.
-  // Historical monthly/yearly accounting stays booked-only; no wallet
-  // snapshots and no inference of earnings from cumulative balances.
-  const selectedBreakdown = recordedBreakdown
-    ? (() => {
-        const earned = recordedBreakdown.entries.filter(item => item.name !== "Honeygain");
-        const observed = honeygainSelectedDayUsd;
-        const entries = observed == null ? earned :
-          [...earned, {name:"Honeygain", amount:observed}].sort((a,b) => b.amount - a.amount);
-        return {...recordedBreakdown, entries,
-          total: entries.reduce((sum, item) => sum + Number(item.amount || 0), 0),
-          note: observed == null ? recordedBreakdown.note :
-            recordedBreakdown.note + " Honeygain is observed growth since its first reading that day; not yet booked income."};
-      })()
-    : null;
 
   const dailyEarningsObservations =
     useDailyEarningsObservations(todayEarnings, earningsClock, todayKey);
@@ -1444,9 +1410,8 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     String(month.monthKey).startsWith(earningsChartYear + "-"));
   const selectedUndatedAnnual = undatedAnnualTotal(earningsChartYear);
 
-  // Use the same backend-booked history for every monthly/yearly point.
-  // Replacing November with the separately dated daily estimate made the
-  // yearly sum disagree with the Lifetime Earned ledger.
+  // Completed months use booked history. The open month uses the same
+  // dated provider totals as the Monthly chart and the project breakdown.
   const yearlyChartData = buildYearlyEarningsChart(
     chartProjectIncome,
     {},
@@ -1467,9 +1432,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     0.1,
     ...yearlyChartData.map(month => Number(month.value) || 0)
   ) * 1.15;
-  // All Years aggregates the exact same booked monthly history used by
-  // Yearly, with the same current-month adjustment. Never derive revenue
-  // from balances or recompute income from browser observations.
+  // All Years and Yearly use the same monthly chart values.
   const allYearsChartData = [...availableEarningsYears].sort().map(year => {
     // Use the exact same aggregation for the plotted year and its popup.
     const breakdown = buildAnnualEarningsBreakdown({
@@ -2589,7 +2552,7 @@ if (
             <div className="min-h-0 overflow-y-auto p-3 sm:p-4">
       <ProjectIncomeSection
         months={
-          chartProjectIncome
+          projectIncome
         }
         expenses={
           projectExpenses

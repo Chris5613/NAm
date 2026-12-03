@@ -237,6 +237,35 @@ export function honeygainObservedDailyUsd(snapshot, dayKey) {
   return Math.max(0, (Number(last) - Number(first)) / 1000);
 }
 
+export function buildDatedMonthDisplay(snapshot, todayKey) {
+  const monthKey = todayKey.slice(0, 7);
+  const sources = {};
+  if (snapshot?.month !== monthKey) return { days: [], sources, month: null };
+
+  const days = (snapshot.days || []).map(day => {
+    if (day.future || day.key > todayKey) return day;
+    const amounts = Object.fromEntries(Object.entries(day.sources || {})
+      .filter(([name, amount]) => name !== "Stocks" && name !== "Honeygain" &&
+        amount != null && Number.isFinite(Number(amount)))
+      .map(([name, amount]) => [name, Number(amount)]));
+    const honeygain = honeygainObservedDailyUsd(snapshot, day.key);
+    if (honeygain != null) amounts.Honeygain = honeygain;
+    for (const [name, amount] of Object.entries(amounts)) {
+      sources[name] = (sources[name] || 0) + amount;
+    }
+    const values = Object.values(amounts);
+    return { ...day, sources: amounts,
+      value: values.length ? values.reduce((sum, amount) => sum + amount, 0) : null };
+  });
+  const platforms = Object.entries(sources).map(([platform, amount]) => ({ platform, amount }));
+  const month = platforms.length ? {
+    monthKey,
+    platforms,
+    total: platforms.reduce((sum, row) => sum + row.amount, 0),
+  } : null;
+  return { days, sources, month };
+}
+
 /**
  * One shared DAILY DISPLAY total for both screens. It is not an accounting
  * booking. The base is dated provider earnings, and Honeygain contributes

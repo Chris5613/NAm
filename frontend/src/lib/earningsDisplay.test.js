@@ -1,5 +1,7 @@
+import { buildYearlyEarningsChart } from "./monthlyEarningsChart";
 import {
   buildSelectedEarningsBreakdown,
+  buildDatedMonthDisplay,
   buildAnnualEarningsBreakdown,
   buildTodayEarningsDisplay,
   todayProjectsDisplayTotal,
@@ -274,4 +276,33 @@ test("Honeygain today only reflects change since the first Pacific-day reading",
   delete snapshot.projectObservations.honeygain.dailyHistory[todayKey];
   expect(honeygainObservedDailyUsd(snapshot,todayKey)).toBeNull();
   expect(todayProjectsDisplayTotal(snapshot,todayKey)).toBeCloseTo(0.10,6);
+});
+
+test("the current Yearly point and popup include the same dated amounts as Monthly", () => {
+  const todayKey = "2026-12-02";
+  const dated = buildDatedMonthDisplay({
+    month: "2026-12",
+    days: [
+      {key:"2026-12-01", value:7.56, sources:{Kryptex:7.56}},
+      {key:todayKey, value:8.20, sources:{Neb:8.20, Stocks:20, Honeygain:99}},
+      {key:"2026-12-03", future:true, value:null, sources:{}},
+    ],
+    projectObservations: {honeygain: {dailyHistory: {
+      [todayKey]: {firstCredits:100, lastCredits:1440},
+      "2026-12-03": {firstCredits:100, lastCredits:400},
+    }}},
+  }, todayKey);
+  const point = buildYearlyEarningsChart([dated.month], {}, "2026", todayKey)[11];
+  const popup = buildSelectedEarningsBreakdown({
+    selection: {range:"yearly", key:"2026-12"},
+    earningsChartRange: "yearly",
+    todayKey,
+    currentMonthSources: dated.sources,
+  });
+
+  expect(dated.days[1].value).toBeCloseTo(9.54);
+  expect(dated.month.total).toBeCloseTo(17.10);
+  expect(point.value).toBe(dated.month.total);
+  expect(popup.total).toBe(dated.month.total);
+  expect(popup.entries).toContainEqual({name:"Honeygain", amount:1.34});
 });
