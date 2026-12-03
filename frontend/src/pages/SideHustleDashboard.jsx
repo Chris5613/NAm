@@ -6,7 +6,7 @@ import { useBackendBitcoinValuation } from "@/hooks/useBackendBitcoinValuation";
 import { hardwareImageFor, prepareHardwarePhoto } from "@/lib/hardwarePhotos";
 
 import YieldFarmingPage from "@/pages/YieldFarmingPage";
-import { todayProjectsDisplayTotal } from "@/lib/earningsDisplay";
+import { buildDatedMonthDisplay, todayProjectsDisplayTotal } from "@/lib/earningsDisplay";
 import { useSaladExtension } from "@/hooks/useSaladExtension";
 import { useUnetworkExtension } from "@/hooks/useUnetworkExtension";
 import { useRollerCoinExtension } from "@/hooks/useRollerCoinExtension";
@@ -280,6 +280,7 @@ export default function SideHustleDashboard() {
       ? "Includes legacy receipts awaiting provider reconciliation"
       : "Backend-recorded current month";
   const todayKey = pacificDayKey(clock);
+  const datedMonthlyIncome = buildDatedMonthDisplay(backendEarnings, todayKey).month?.total ?? null;
   // Same current-day display as Passive Income: dated provider earnings
   // plus only observed Honeygain growth since today's first sample.
   // Never include the accumulated JumpTask wallet balance.
@@ -681,7 +682,7 @@ export default function SideHustleDashboard() {
             <div className="mt-5 grid grid-cols-2 gap-x-0 gap-y-0">
               <div className="border-b border-r border-[#242d35] pb-5 pr-5">
                 <p className="text-[10px] text-[#83909d]">Passive Income (MTD)</p>
-                <strong className="mt-1.5 block text-[22px] font-semibold tracking-tight text-emerald-400">{monthlyIncome===null ? "—" : money(monthlyIncome)}</strong>
+                <strong className="mt-1.5 block text-[22px] font-semibold tracking-tight text-emerald-400">{datedMonthlyIncome == null ? "—" : money(datedMonthlyIncome)}</strong>
 
               </div>
               <div className="border-b border-[#242d35] pb-5 pl-5">
@@ -696,7 +697,7 @@ export default function SideHustleDashboard() {
               </div>
               <div className="pt-5 pl-5">
                 <p className="text-[10px] text-[#83909d]">Est. Net Profit (MTD)</p>
-                <strong className="mt-1.5 block text-[22px] font-semibold tracking-tight text-emerald-400">{monthlyIncome == null || monthPowerCost == null ? "—" : money(monthlyIncome - monthPowerCost)}</strong>
+                <strong className="mt-1.5 block text-[22px] font-semibold tracking-tight text-emerald-400">{datedMonthlyIncome == null || monthPowerCost == null ? "—" : money(datedMonthlyIncome - monthPowerCost)}</strong>
                 
               </div>
             </div>
