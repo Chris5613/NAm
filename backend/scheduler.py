@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import logging
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal, engine
@@ -402,12 +402,13 @@ def run_daily_snapshot_attempt(now: datetime, day: str) -> bool:
 
 
 async def poll_neb_payouts(day: str) -> None:
-    if not private_accounting_profile()["rabidNebAddress"]:
+    profile = private_accounting_profile()
+    if not (profile["rabidNebAddress"] or profile["rabidRentalNebAddress"]):
         return
     with SessionLocal() as db:
         user_ids = db.scalars(select(Setting.user_id).where(
             Setting.key.startswith(RABID_EARNINGS_PREFIX, autoescape=True),
-            Setting.value.has_key("NEB_PAID"),
+            or_(Setting.value.has_key("NEB_PAID"), Setting.value.has_key("NEB_RENTALS")),
         ).distinct()).all()
     for user_id in user_ids:
         with SessionLocal() as db:

@@ -22,6 +22,34 @@ class FakeDb:
 
 
 class RouteAccountingTests(unittest.TestCase):
+    def test_rabid_keeps_rental_wallet_payouts_separate(self):
+        day = "2026-12-04"
+        created = datetime.fromisoformat(day + "T12:00:00-08:00").timestamp()
+        profile = {"rabidNebAddress": "personal", "rabidRentalNebAddress": "rentals"}
+        def miner(address):
+            payout = {"status": "sent", "created_unix": created,
+                      "amount_planck": 100_000_000 if address == "personal" else 200_000_000}
+            return {"known": True, "payouts": [payout]}
+
+        with patch.object(project_tracking, "private_accounting_profile", return_value=profile), \
+             patch.object(project_tracking, "rabid_neb_miner", side_effect=miner) as fetch, \
+             patch.object(project_tracking, "neb_price", return_value={"quote": {"price": .20}}):
+            inputs = asyncio.run(project_tracking.read_rabid_earnings_inputs(None, day))
+            self.assertEqual(inputs[day], {"NEB_PAID": (100_000_000, .20),
+                                           "NEB_RENTALS": (200_000_000, .20)})
+            profile["rabidRentalNebAddress"] = "personal"
+            same_wallet = asyncio.run(project_tracking.read_rabid_earnings_inputs(None, day))
+            self.assertNotIn("NEB_RENTALS", same_wallet[day])
+            self.assertEqual(fetch.await_count, 3)
+
+        saved = project_tracking.accrue_rabid_earnings({}, inputs[day])
+        db = Mock()
+        db.execute.return_value.all.return_value = [
+            (project_tracking.RABID_EARNINGS_PREFIX + day, saved),
+        ]
+        self.assertEqual(project_tracking.recorded_rabid_earnings(db, 1, day, day),
+                         ({day: .20}, {day: .40}))
+
     def test_neb_uses_todays_sent_and_confirmed_payouts_even_if_credits_are_truncated(self):
         def payout(time, amount, status):
             created = datetime.fromisoformat(time).timestamp()

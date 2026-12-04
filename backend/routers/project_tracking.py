@@ -141,14 +141,26 @@ def prl_reward_units(miner, day):
 async def read_rabid_earnings_inputs(user, day, *, include_prl=True):
     profile = private_accounting_profile()
     neb_address = profile.get("rabidNebAddress")
+    rental_neb_address = profile.get("rabidRentalNebAddress")
+    if neb_address and rental_neb_address and neb_address.lower() == rental_neb_address.lower():
+        rental_neb_address = None
     prl_address = profile.get("rabidPrlAddress") if include_prl else None
     inputs_by_day = {day: {}}
 
     async def neb():
-        miner, price = await asyncio.gather(rabid_neb_miner(neb_address), neb_price(user))
+        wallets = [(label, address) for label, address in (
+            ("NEB_PAID", neb_address), ("NEB_RENTALS", rental_neb_address),
+        ) if address]
+        if not wallets:
+            return
+        price, *miners = await asyncio.gather(
+            neb_price(user), *(rabid_neb_miner(address) for _, address in wallets),
+        )
         usd_price = (price.get("quote") or {}).get("price")
-        for payout_day, units in neb_paid_units_by_day(miner, day).items():
-            inputs_by_day.setdefault(payout_day, {})["NEB_PAID"] = (units, usd_price)
+        for (label, _), miner in zip(wallets, miners):
+            for payout_day, units in neb_paid_units_by_day(miner, day).items():
+                if label == "NEB_PAID" or units > 0:
+                    inputs_by_day.setdefault(payout_day, {})[label] = (units, usd_price)
 
     async def prl():
         miner, summary = await asyncio.gather(
@@ -160,9 +172,7 @@ async def read_rabid_earnings_inputs(user, day, *, include_prl=True):
         units = prl_reward_units(miner, day)
         inputs_by_day[day]["PRL"] = (units, price)
 
-    await asyncio.gather(
-        *(read() for address, read in ((neb_address, neb), (prl_address, prl)) if address)
-    )
+    await asyncio.gather(neb(), *([prl()] if prl_address else []))
     return inputs_by_day
 
 
@@ -216,10 +226,15 @@ def recorded_rabid_earnings(db, user_id, start, end):
         Setting.key >= RABID_EARNINGS_PREFIX + start,
         Setting.key <= RABID_EARNINGS_PREFIX + end,
     )).all()
-    return {
-        key.removeprefix(RABID_EARNINGS_PREFIX): round(sum(coin["usd"] for coin in saved.values()), 8)
-        for key, saved in rows if saved
-    }
+    mining, rentals = {}, {}
+    for key, saved in rows:
+        day = key.removeprefix(RABID_EARNINGS_PREFIX)
+        mining_values = [coin["usd"] for name, coin in saved.items() if name != "NEB_RENTALS"]
+        if mining_values:
+            mining[day] = round(sum(mining_values), 8)
+        if "NEB_RENTALS" in saved:
+            rentals[day] = round(saved["NEB_RENTALS"]["usd"], 8)
+    return mining, rentals
 
 
 @router.get("/rabid-neb")
@@ -645,12 +660,15 @@ async def read_cross_page_integrity(
     )
     valuation = await bitcoin_valuation(response, user, db)
     bitcoin_usd = (valuation.get("bitcoin") or {}).get("valueUsd")
+    rabid_daily, rental_neb_daily = recorded_rabid_earnings(
+        db, user.id, earliest.isoformat(), day,
+    )
     report = cross_page_integrity(
         values, month, day, bitcoin_usd,
         source_months.get("months"), daily, trackers,
         current_kryptex_daily=current_daily,
         neb_holding=await neb_holding(user),
-        rabid_daily_usd=recorded_rabid_earnings(db, user.id, earliest.isoformat(), day),
+        rabid_daily_usd=rabid_daily, rental_neb_daily_usd=rental_neb_daily,
         acurast_opening=values.get(ACURAST_OPENING_KEY),
         acurast_daily_usd=recorded_acurast_earnings(
             db, user.id, earliest.isoformat(), day,
@@ -1052,14 +1070,15 @@ async def earnings_dashboard(
             if name != "Stocks"
         }} for day, record in daily.items()}
     await refresh_rabid_earnings(user, db, today.isoformat())
-    rabid_daily = recorded_rabid_earnings(
+    rabid_daily, rental_neb_daily = recorded_rabid_earnings(
         db, user.id, min(start, today - timedelta(days=7)).isoformat(),
         max(end, today).isoformat(),
     )
     acurast, acurast_opening = await acurast_dashboard_observation(db, user.id, today.isoformat())
     dashboard = build_backend_earnings_dashboard(
         month, today.isoformat(), daily, trackers,
-        rabid_daily_usd=rabid_daily, acurast_opening=acurast_opening,
+        rabid_daily_usd=rabid_daily, rental_neb_daily_usd=rental_neb_daily,
+        acurast_opening=acurast_opening,
         acurast_daily_usd=recorded_acurast_earnings(
             db, user.id, min(start, today - timedelta(days=7)).isoformat(),
             max(end, today).isoformat(), acurast, acurast_opening,

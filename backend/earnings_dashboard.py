@@ -37,7 +37,7 @@ def mapping(raw):
 
 
 def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acurast_opening_usd=None,
-                     acurast_earned_usd=None):
+                     acurast_earned_usd=None, rental_neb_usd=None):
     """Compute today's providers on the server; label unverifiable legacy rows."""
     previous = mapping(mapping(server_record).get("sources"))
     sources = {}
@@ -71,6 +71,13 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
     if confirmed.get(day) is True and rental is not None and account is not None and 0 < rental <= account:
         overwrite("Kryptex", round(account - rental, 8), "confirmed-kryptex-owned-mining")
         overwrite("Rentals", rental, "reconciled-kryptex-rental-workers")
+
+    rental_neb = safe(rental_neb_usd)
+    if rental_neb:
+        rental_basis = provenance.get("Rentals", "recorded-rabid-rental-payouts")
+        if rental_basis == "reconciled-kryptex-rental-workers":
+            rental_basis = "reconciled-kryptex-and-rabid-rentals"
+        overwrite("Rentals", round(sources.get("Rentals", 0) + rental_neb, 8), rental_basis)
 
     u = mapping(mapping(trackers.get("Unetwork")).get("daily")).get(day)
     if isinstance(u, dict) and (safe(u.get("micros")) or 0) > 0:
@@ -129,7 +136,8 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
 
 
 def build_backend_earnings_dashboard(month, today_key, records, trackers, now=None, *,
-                                    rabid_daily_usd=None, acurast_opening=None, acurast_daily_usd=None):
+                                    rabid_daily_usd=None, acurast_opening=None, acurast_daily_usd=None,
+                                    rental_neb_daily_usd=None):
     """All chart math, time slicing, current-day/weekly/monthly totals in Python.
 
     Returned months include null for missing/unrecorded days. Never use
@@ -145,6 +153,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         raise ValueError("Invalid earnings month or Pacific date") from exc
 
     rabid_daily_usd = mapping(rabid_daily_usd)
+    rental_neb_daily_usd = mapping(rental_neb_daily_usd)
     acurast_opening = mapping(acurast_opening)
     acurast_daily_usd = mapping(acurast_daily_usd)
     cache = {}
@@ -155,6 +164,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         computed = provider_entries(
             day, record, trackers,
             rabid_earned_usd=rabid_daily_usd.get(day),
+            rental_neb_usd=rental_neb_daily_usd.get(day),
             acurast_earned_usd=acurast_daily_usd.get(day),
             acurast_opening_usd=acurast_opening.get("amountUsd")
             if acurast_opening.get("date") == day else None,

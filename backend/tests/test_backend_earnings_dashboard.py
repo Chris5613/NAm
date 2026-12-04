@@ -8,6 +8,22 @@ from backend.earnings_dashboard import (
 
 
 class BackendEarningsDashboardTests(unittest.TestCase):
+    def test_rental_wallet_payouts_add_only_to_rentals_on_each_date(self):
+        today = "2026-12-04"
+        trackers = {"Kryptex": {
+            "kryptexConfirmedDays": {today: True},
+            "kryptexMiningDaily": {today: 3.50},
+            "kryptexRentalAttributionDaily": {today: {"rentalUsd": 1.25}},
+        }}
+        panel = build_backend_earnings_dashboard(
+            "2026-12", today, {}, trackers,
+            rabid_daily_usd={today: .90},
+            rental_neb_daily_usd={"2026-12-03": .40, today: .60},
+        )
+        self.assertEqual(panel["todaySources"], {"Kryptex": 2.25, "Neb": .90, "Rentals": 1.85})
+        self.assertEqual(panel["monthlySources"]["Rentals"], 2.25)
+        self.assertEqual(panel["monthTotalUsd"], 5.40)
+
     def test_recorded_rabid_earnings_are_used_for_today_and_after_rollover(self):
         today = "2026-12-02"
         records = {

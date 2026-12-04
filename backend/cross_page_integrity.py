@@ -41,7 +41,7 @@ def same(left, right, tolerance=Decimal("0.02")):
 def cross_page_integrity(settings, month, today_key, bitcoin_usd,
                          income_months, daily_records, trackers,
                          current_kryptex_daily=None, neb_holding=None, rabid_daily_usd=None,
-                         acurast_opening=None, acurast_daily_usd=None):
+                         acurast_opening=None, acurast_daily_usd=None, rental_neb_daily_usd=None):
     """Audit current saved source state; all comparisons are non-mutating."""
     saved = obj(settings)
     history = {row.get("monthKey"): row for row in arr(income_months)
@@ -310,7 +310,7 @@ def cross_page_integrity(settings, month, today_key, bitcoin_usd,
     dashboard = build_backend_earnings_dashboard(
         month, today_key, daily_records, trackers,
         rabid_daily_usd=rabid_daily_usd, acurast_opening=acurast_opening,
-        acurast_daily_usd=acurast_daily_usd,
+        acurast_daily_usd=acurast_daily_usd, rental_neb_daily_usd=rental_neb_daily_usd,
     )
     check("dated-earnings", "warning" if not dashboard.get("fullyVerified")
           else "pass",
