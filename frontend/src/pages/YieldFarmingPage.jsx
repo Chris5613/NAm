@@ -17,13 +17,13 @@ import { buildYearlyEarningsChart } from "../lib/monthlyEarningsChart";
 import { buildDailyEarningsChart } from "../lib/dailyEarningsChart";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { projectsApi } from "@/lib/api";
-import { remoteStorage } from "@/lib/serverStore";
+import { flushKey, refreshSetting, remoteStorage } from "@/lib/serverStore";
 import { getLoopscaleOnycSnapshot } from "@/lib/loopscaleYieldSync";
 import { useRegisteredYieldWallets } from "@/hooks/useRegisteredYieldWallets";
 import { useBackendLoopscaleHistory } from "@/hooks/useBackendLoopscaleHistory";
 import { useInactiveYieldProjects } from "@/hooks/useInactiveYieldProjects";
 import { useYieldPersistence } from "@/hooks/useYieldPersistence";
-import { api } from "@/lib/apiClient";
+import { api, settingsApi } from "@/lib/apiClient";
 import { toast } from "sonner";
 import { useBackendProviderStats } from "@/hooks/useBackendProviderStats";
 import { currentLuloUtcDaily } from "@/lib/luloUtcDaily";
@@ -73,8 +73,136 @@ import {
   ProjectIncomeSection
 } from "@/components/YieldFarmingComponents";
 
+const RENTALS_JOURNAL_KEY = "financials_journal_v1";
+const SALAD_TOP_UP_PREFIX = "journal:saladcloud-top-up:";
+const rentalExpenseMoney = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function RentalsExpenses({ pendingEntryId, saving, setSaving }) {
+  const today = getTodayKey();
+  const [journal, setJournal] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [date, setDate] = useState(today);
+  const [amount, setAmount] = useState("");
+  const [creditAccount, setCreditAccount] = useState("");
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => {
+    let active = true;
+    settingsApi.get(RENTALS_JOURNAL_KEY).then(value => {
+      if (active) setJournal(Array.isArray(value) ? value : []);
+    }).catch(error => {
+      if (active) setLoadError(error.message);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function saveTopUp(event) {
+    event.preventDefault();
+    if (saving) return;
+    const dollars = Number(amount);
+    if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(amount) || dollars <= 0 || dollars > 1e12) {
+      setSaveError("Enter a positive USD amount with up to two decimal places.");
+      return;
+    }
+    if (!date || date > today) {
+      setSaveError("Enter the date the top-up was paid.");
+      return;
+    }
+    setSaving(true);
+    setSaveError("");
+    try {
+      pendingEntryId.current ??= SALAD_TOP_UP_PREFIX + crypto.randomUUID();
+      const entry = {
+        id: pendingEntryId.current,
+        date,
+        description: "SaladCloud rental credit top-up",
+        source: "compound-journal",
+        lines: [
+          { account: "expense", debit: dollars, credit: 0 },
+          { account: creditAccount, debit: 0, credit: dollars },
+        ],
+      };
+      await flushKey(RENTALS_JOURNAL_KEY);
+      const current = await settingsApi.get(RENTALS_JOURNAL_KEY);
+      const entries = Array.isArray(current) ? current : [];
+      const alreadySaved = entries.find(row => row?.id === entry.id);
+      const saved = alreadySaved
+        ? entries
+        : await settingsApi.patch(RENTALS_JOURNAL_KEY, current, [...entries, entry]);
+      setJournal(saved);
+      setLoadError("");
+      pendingEntryId.current = null;
+      await refreshSetting(RENTALS_JOURNAL_KEY).catch(() => {});
+      if (alreadySaved && (alreadySaved.date !== date ||
+          alreadySaved.lines?.[0]?.debit !== dollars || alreadySaved.lines?.[1]?.account !== creditAccount)) {
+        setSaveError("The previous top-up was already recorded. Review this entry, then save it separately if needed.");
+        return;
+      }
+      setAdding(false);
+      setAmount("");
+      setDate(today);
+      setCreditAccount("");
+      toast.success("SaladCloud expense recorded.");
+    } catch (error) {
+      setSaveError(error.status === 409 ? "The ledger changed. Try saving again." : error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  let topUpCount = 0;
+  let totalCents = 0;
+  let monthCents = 0;
+  for (const entry of journal || []) {
+    if (typeof entry?.id !== "string" || !entry.id.startsWith(SALAD_TOP_UP_PREFIX) || !Array.isArray(entry.lines)) continue;
+    const cents = entry.lines.reduce((sum, line) => line.account === "expense"
+      ? sum + Math.round(((Number(line.debit) || 0) - (Number(line.credit) || 0)) * 100)
+      : sum, 0);
+    if (cents <= 0) continue;
+    topUpCount += 1;
+    totalCents += cents;
+    if (entry.date?.slice(0, 7) === today.slice(0, 7)) monthCents += cents;
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-border/50 px-4 py-3">
+      {journal && (
+        <dl className="space-y-1.5 text-sm">
+          <div className="flex justify-between gap-3"><dt>SaladCloud expenses this month</dt><dd className="tabular-nums">{rentalExpenseMoney.format(monthCents / 100)}</dd></div>
+          <div className="flex justify-between gap-3"><dt>SaladCloud top-ups ({topUpCount} all time)</dt><dd className="tabular-nums">{rentalExpenseMoney.format(totalCents / 100)}</dd></div>
+        </dl>
+      )}
+      {loadError && <p role="alert" className="text-xs text-red-400">Could not load SaladCloud expenses. {loadError}</p>}
+      {!adding && <Button type="button" variant="outline" size="sm" disabled={!journal && !loadError} onClick={() => setAdding(true)}>Add SaladCloud top-up</Button>}
+      {adding && (
+        <form onSubmit={saveTopUp} className="space-y-2">
+          <fieldset disabled={saving} className="grid grid-cols-2 gap-2 text-xs">
+            <label className="grid gap-1">Date
+              <input className="w-full rounded-md border border-border bg-background px-2 py-1.5" type="date" required max={today} value={date} onChange={event => setDate(event.target.value)} />
+            </label>
+            <label className="grid gap-1">Amount (USD)
+              <input className="w-full rounded-md border border-border bg-background px-2 py-1.5" type="number" required min="0.01" max="1000000000000" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} />
+            </label>
+            <label className="col-span-2 grid gap-1">Paid from
+              <select className="w-full rounded-md border border-border bg-background px-2 py-1.5" required value={creditAccount} onChange={event => setCreditAccount(event.target.value)}>
+                <option value="">Select payment source</option>
+                <option value="cash">Business cash / bank</option>
+                <option value="equity">Personal funds</option>
+              </select>
+            </label>
+          </fieldset>
+          {saveError && <p role="alert" className="text-xs text-red-400">{saveError}</p>}
+          <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : "Record expense"}</Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactivate }) {
   const [expanded, setExpanded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const pendingEntryId = useRef(null);
   const format = value => value == null || !Number.isFinite(Number(value)) ? "—" : "$" + Number(value).toFixed(4);
   const hasEvidence = monthUsd != null || todayUsd != null;
   return (
@@ -92,7 +220,7 @@ function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactiva
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground"/>
         </button>
       </div>
-      <Dialog open={expanded} onOpenChange={setExpanded}>
+      <Dialog open={expanded} onOpenChange={open => { if (!saving) setExpanded(open); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <div className="flex items-center justify-between gap-3 pr-7">
@@ -100,6 +228,7 @@ function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactiva
               {onDeactivate && (
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => { setExpanded(false); onDeactivate(); }}
                   className="rounded-md border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-white/10 hover:text-foreground"
                 >
@@ -115,6 +244,7 @@ function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactiva
                 <div className="mt-1 text-lg font-semibold tabular-nums">{format(value)}</div>
               </div>
             ))}
+            <RentalsExpenses pendingEntryId={pendingEntryId} saving={saving} setSaving={setSaving} />
           </div>
         </DialogContent>
       </Dialog>
