@@ -809,7 +809,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       kryptexStats?.currentBalanceUsd
     ) || 0,
 },
-          // Rentals remains in the earnings ledger, but is not a displayed project.
         ];
 
         
@@ -831,7 +830,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   saladStats,
   unetworkStats,
   kryptexStats,
-  backendEarnings?.monthlySources?.Rentals,
   honeygainSortBalance,
 ]
     );
@@ -1021,20 +1019,26 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     };
   }, []);
 
-  // Keep Rentals earnings and snapshots intact, but omit it from both visible project lists.
-  const visibleProgramCards = sortedProgramCards.filter(item =>
-    item.type !== "rentals" &&
-    String(item.key).toLowerCase() !== "rentals-project" &&
-    String(item.project?.platform || "").toLowerCase() !== "rentals"
-  );
+  // Rentals displays attributed earnings, so keep its card out of the balance feed.
+  const visibleProgramCards = [
+    ...sortedProgramCards.filter(item =>
+      String(item.key).toLowerCase() !== "rentals-project" &&
+      String(item.project?.platform || "").toLowerCase() !== "rentals"
+    ),
+    {
+      type: "rentals",
+      key: "rentals-project",
+      amount: backendEarnings?.monthlySources?.Rentals ?? null,
+    },
+  ];
   const todayKey = getTodayKey();
   const { rabidNebAddress } = getPrivateAccountingProfile();
   const mining = useRabidMining(rabidNebAddress, todayKey);
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
   if (rabidNebAddress) {
     activeProgramCards.push({ type: "neb", key: "mining-project", amount: nebPaidUsd(mining) });
-    activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
   }
+  activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
   const inactiveProgramCards = visibleProgramCards.filter(item => inactiveProjectIds.includes(String(item.key)));
 
   const allAssets =
