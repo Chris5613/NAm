@@ -264,21 +264,6 @@ export default function SideHustleDashboard() {
   const { data: backendPortfolio, isCached: portfolioCached, error: portfolioError } = useCryptoDashboardSnapshot();
   const { data: backendHardware } = useBackendHardwarePayback();
   const { isCached: bitcoinCached, error: bitcoinError } = useBackendBitcoinValuation();
-  // Monthly Income is the separately booked provider snapshot, not the
-  // dated chart's provisional legacy receipts. Both are exposed by the same
-  // backend response so a stale browser cache cannot silently swap them.
-  const monthAccounting = backendEarnings?.monthAccountingComparison;
-  const bookedMonthlyIncome = monthAccounting?.status !== "invalid-snapshot" &&
-    Number.isFinite(monthAccounting?.bookedTotalUsd)
-      ? monthAccounting.bookedTotalUsd : null;
-  const monthlyIncome = bookedMonthlyIncome ?? backendEarnings?.monthTotalUsd ?? null;
-  const monthIncomeDetail = bookedMonthlyIncome != null
-    ? Math.abs(monthAccounting.differenceUsd) > 0.02
-      ? `Provider ledger; dated receipts differ by ${money(Math.abs(monthAccounting.differenceUsd))}`
-      : "Recorded monthly provider ledger"
-    : backendEarnings?.fullyVerified === false
-      ? "Includes legacy receipts awaiting provider reconciliation"
-      : "Backend-recorded current month";
   const todayKey = pacificDayKey(clock);
   const datedMonthlyIncome = buildDatedMonthDisplay(backendEarnings, todayKey).month?.total ?? null;
   // Same current-day display as Passive Income: dated provider earnings
@@ -452,8 +437,7 @@ export default function SideHustleDashboard() {
       <KpiCard
         icon={CalendarDays}
         title="Monthly Income"
-        value={monthlyIncome===null ? "—" : money(monthlyIncome)}
-        detail={monthIncomeDetail}
+        value={datedMonthlyIncome == null ? "—" : money(datedMonthlyIncome)}
         tone="sky"
       />
       <KpiCard
