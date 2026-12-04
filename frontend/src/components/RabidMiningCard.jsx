@@ -11,8 +11,8 @@ const unitPrice = new Intl.NumberFormat("en-US", {
 export default function RabidMiningCard({ reading, dailyUsd, paidUsd, logo, onLogoChange }) {
   const [expanded, setExpanded] = useState(false);
   const amount = dailyUsd == null ? "—" : "$" + dailyUsd.toFixed(2);
-  const tracked = Boolean(reading.neb && reading.prl);
-  const status = tracked ? "Tracked" : reading.neb || reading.prl ? "Partial" : "Pending";
+  const tracked = Boolean(reading.neb);
+  const status = tracked ? "Tracked" : "Pending";
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border/60 bg-[#13181e] shadow-sm transition-all duration-200 hover:border-border hover:bg-[#171d24]">
@@ -40,11 +40,11 @@ export default function RabidMiningCard({ reading, dailyUsd, paidUsd, logo, onLo
           </div>
           <table className="w-full text-right text-sm tabular-nums">
             <thead className="text-xs text-muted-foreground"><tr><th className="text-left">Coin</th><th>Today</th><th>Owed</th><th>Paid</th></tr></thead>
-            <tbody>{["neb", "prl"].map(coin => (
-              <tr key={coin}><th className="py-2 text-left">{coin.toUpperCase()}</th>
-                {["earned", "owed", "paid"].map(key => <td key={key}>{quantity(reading[coin]?.[key])}</td>)}
+            <tbody>
+              <tr><th className="py-2 text-left">NEB</th>
+                {["earned", "owed", "paid"].map(key => <td key={key}>{quantity(reading.neb?.[key])}</td>)}
               </tr>
-            ))}</tbody>
+            </tbody>
           </table>
           <p className="text-xs text-muted-foreground">{Number.isFinite(reading.nebPriceUsd) && reading.nebPriceUsd > 0
             ? `${unitPrice.format(reading.nebPriceUsd)} / NEB` : "NEB price unavailable"}</p>

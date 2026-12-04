@@ -1028,10 +1028,10 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     String(item.project?.platform || "").toLowerCase() !== "rentals"
   );
   const todayKey = getTodayKey();
-  const { rabidNebAddress, rabidPrlAddress } = getPrivateAccountingProfile();
-  const mining = useRabidMining(rabidNebAddress, rabidPrlAddress, todayKey);
+  const { rabidNebAddress } = getPrivateAccountingProfile();
+  const mining = useRabidMining(rabidNebAddress, todayKey);
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
-  if (rabidNebAddress || rabidPrlAddress) {
+  if (rabidNebAddress) {
     activeProgramCards.push({ type: "neb", key: "mining-project", amount: nebPaidUsd(mining) });
     activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
   }
@@ -2157,7 +2157,7 @@ const summary =
 if (item.type === "neb") return (
   <RabidMiningCard key={item.key}
     reading={mining}
-    dailyUsd={displayDailySourceTotals.Neb}
+    dailyUsd={hasServerToday ? backendEarnings.projectObservations?.neb?.todayUsd : null}
     paidUsd={item.amount}
     logo={projectLogos[item.key]}
     onLogoChange={value => setProjectLogo(item.key, value)}

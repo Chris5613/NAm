@@ -1072,7 +1072,10 @@ async def earnings_dashboard(
     bixberry_observation = setting(db, user.id, BIXBERRY_KEY) or {}
     honeygain_saved = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
     honeygain_latest = honeygain_saved.get("latest") if isinstance(honeygain_saved, dict) else None
+    rabid_today = setting(db, user.id, RABID_EARNINGS_PREFIX + today.isoformat()) or {}
+    neb_today = rabid_today.get("NEB_PAID") or rabid_today.get("NEB") or {}
     dashboard["projectObservations"] = {
+        "neb": {"todayUsd": neb_today.get("usd")},
         "acurast": acurast,
         "bixberry": {
             "currentBalance": bixberry_observation.get("currentBalance"),

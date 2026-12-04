@@ -206,7 +206,10 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   const honeygain = observations.honeygain;
   const validStamp = stamp => typeof stamp === "string" &&
     Number.isFinite(Date.parse(stamp));
+  const nebTodayUsd = observations.neb?.todayUsd;
   const projectObservations = {
+    neb: Number.isFinite(nebTodayUsd) && nebTodayUsd >= 0
+      ? {todayUsd: nebTodayUsd} : null,
     acurast: Number.isFinite(acurast?.balanceAcu) && acurast.balanceAcu >= 0 &&
       validStamp(acurast.observedAt)
       ? {balanceAcu: acurast.balanceAcu, observedAt: acurast.observedAt,

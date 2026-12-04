@@ -239,3 +239,15 @@ test("Bixberry and Honeygain share authenticated cached load without inflating e
         bookedFinancialIncome:true}}},"2026-11","2026-11-14");
   expect(invalid.projectObservations.honeygain).toBeNull();
 });
+
+test("the Neb card receives its own dated earnings without changing dashboard totals", () => {
+  const data = backend();
+  data.projectObservations = {neb: {todayUsd: .31}};
+  const snapshot = validateBackendEarningsSnapshot(data, "2026-11", "2026-11-14");
+  expect(snapshot.projectObservations.neb).toEqual({todayUsd: .31});
+  expect(snapshot.todaySources).toEqual(data.todaySources);
+
+  data.projectObservations.neb.todayUsd = -1;
+  expect(validateBackendEarningsSnapshot(data, "2026-11", "2026-11-14")
+    .projectObservations.neb).toBeNull();
+});
