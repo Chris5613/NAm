@@ -11,6 +11,7 @@ import re
 from zoneinfo import ZoneInfo
 
 _DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+_RENTAL_WORKER_RE = re.compile(r"(?:Rentals\S*|Auto[345]\d{3}_[a-f0-9]+)", re.I)
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
@@ -155,31 +156,52 @@ def reconcile_kryptex_rewards(tracker, earnings, received_at=None):
         "kryptexLastChartSyncAt": chart_sync,
         "kryptexActualChartCaptureAt": chart_sync if isinstance(captured, str) else tracker.get("kryptexActualChartCaptureAt"),
     }
-    # Worker evidence is separate from account revenue. Only attribute a
-    # complete positive day whose worker totals match already credited sats.
-    # Never add worker income on top of the account-wide reward.
+    # Worker and account charts sync independently. Some worker charts omit
+    # inactive rigs, so attribute only the rental sats actually observed.
     worker_chart = incoming.get("worker_chart")
     splits = dict(tracker.get("kryptexRentalAttributionDaily") or {})
+    evidence = dict(tracker.get("kryptexRentalWorkerEvidenceDaily") or {})
     if isinstance(worker_chart, dict) and isinstance(worker_chart.get("workers"), dict):
         workers = worker_chart["workers"]
-        if 0 < len(workers) <= 100 and all(isinstance(w, dict) and isinstance(w.get("daily_sats"), dict) for w in workers.values()):
-            for day, total in credited_sats.items():
-                if not _valid_day(day, today) or not confirmed.get(day) or not (_amount(total) or 0) > 0:
-                    continue
-                amounts = {name: _amount(w["daily_sats"].get(day)) for name, w in workers.items()}
-                if any(v is None for v in amounts.values()):
-                    continue
-                if abs(sum(amounts.values()) - total) > max(.000001, total * 1e-8):
-                    continue
-                rental = sum(v for name, v in amounts.items() if re.fullmatch(r"(?:Rentals[^ ]*|Auto[345]\\d{3}_[a-f0-9]+)", name, re.I))
-                if rental <= 0:
-                    continue
-                previous = splits.get(day) or {}
-                if rental < (_amount(previous.get("rentalSats")) or 0):
-                    continue
-                splits[day] = {"rentalSats": rental, "accountSats": total,
-                               "rentalUsd": round(recorded[day] * rental / total, 8),
-                               "workers": amounts, "capturedAt": worker_chart.get("captured_at")}
+        dated = {}
+        for name, worker in list(workers.items())[:100]:
+            if not isinstance(name, str) or len(name) > 100 or not isinstance(worker, dict):
+                continue
+            daily = worker.get("daily_sats")
+            if not isinstance(daily, dict):
+                continue
+            for day, raw in list(daily.items())[:400]:
+                amount = _amount(raw)
+                if amount is not None and _valid_day(day, today):
+                    amounts = dated.setdefault(day, {})
+                    key = name.strip().casefold()
+                    amounts[key] = max(amounts.get(key, 0), amount)
+        for day, amounts in dated.items():
+            visible = sum(amounts.values())
+            rental = sum(value for name, value in amounts.items() if _RENTAL_WORKER_RE.fullmatch(name))
+            if not (0 < rental <= visible < float("inf")):
+                continue
+            if day in sats and visible > (_amount(observed_sats.get(day)) or 0) + .000001:
+                # Independently cached captures can be out of order. Wait for
+                # a matching account reading instead of applying this sample.
+                continue
+            if rental >= (_amount((evidence.get(day) or {}).get("rentalSats")) or 0):
+                evidence[day] = {"rentalSats": rental, "visibleSats": visible,
+                                 "capturedAt": worker_chart.get("captured_at"), "workers": amounts}
+    for day, sample in evidence.items():
+        total = _amount(credited_sats.get(day)) or 0
+        rental = _amount(sample.get("rentalSats")) or 0
+        visible = _amount(sample.get("visibleSats")) or 0
+        previous = splits.get(day) or {}
+        if (not confirmed.get(day) or not 0 < rental <= total or
+                visible > total + max(.000001, total * 1e-8) or
+                rental <= (_amount(previous.get("rentalSats")) or 0)):
+            continue
+        amount = _amount(recorded.get(day)) or 0
+        splits[day] = {"rentalSats": rental, "accountSats": total,
+                       "rentalUsd": round(amount * (rental / total), 8),
+                       "workers": sample.get("workers"), "capturedAt": sample.get("capturedAt")}
+    result["kryptexRentalWorkerEvidenceDaily"] = evidence
     result["kryptexRentalAttributionDaily"] = splits
     if lifetime is not None or after > before:
         result["lifetimeEarnedUsd"] = round(next_lifetime, 8)

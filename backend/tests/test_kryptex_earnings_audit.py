@@ -7,11 +7,38 @@ from backend.kryptex_earnings_audit import (
     reconcile_kryptex_rewards,
     recognize_mined_satoshi_increment,
 )
+from backend.earnings_dashboard import provider_entries
 
 
 class KryptexRewardAuditTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 11, 14, 21, 0, tzinfo=timezone.utc)
+
+    def test_rental_only_worker_capture_reclassifies_the_same_dated_total(self):
+        day = "2026-11-13"
+        worker_chart = {"workers": {"Rentals": {"daily_sats": {day: 2500}}}}
+        pending = reconcile_kryptex_rewards({}, {"worker_chart": worker_chart}, self.now)
+        self.assertEqual(pending["kryptexRentalAttributionDaily"], {})
+        tracker = reconcile_kryptex_rewards(pending, {
+            "daily_sats": {day: 10000},
+            "daily_usd": {day: 8.0},
+        }, self.now)
+        self.assertEqual(tracker["kryptexMiningDaily"][day], 8.0)
+        row = provider_entries(day, {}, {"Kryptex": tracker}, rental_neb_usd=0.5)
+        self.assertEqual(row["sources"], {"Kryptex": 6.0, "Rentals": 2.5})
+        self.assertEqual(row["value"], 8.5)
+        replay = reconcile_kryptex_rewards(tracker, {"worker_chart": worker_chart}, self.now)
+        self.assertEqual(replay["kryptexRentalAttributionDaily"],
+                         tracker["kryptexRentalAttributionDaily"])
+
+    def test_worker_capture_exceeding_account_income_does_not_move_earnings(self):
+        day = "2026-11-13"
+        tracker = reconcile_kryptex_rewards({}, {
+            "daily_sats": {day: 10000},
+            "daily_usd": {day: 8.0},
+            "worker_chart": {"workers": {"Rentals": {"daily_sats": {day: 12000}}}},
+        }, self.now)
+        self.assertEqual(tracker["kryptexRentalAttributionDaily"], {})
 
     def test_falling_btc_usd_cannot_reduce_earnings_or_lifetime(self):
         old = {

@@ -48,6 +48,10 @@ def merge_legacy_kryptex_setting(current, proposed):
         return deepcopy(proposed)
 
     result = {**deepcopy(current), **deepcopy(proposed)}
+    for key in ("kryptexRentalWorkerEvidenceDaily", "kryptexRentalAttributionDaily"):
+        result.pop(key, None)
+        if key in current:
+            result[key] = deepcopy(current[key])
     previous_usd = current.get("kryptexMiningDaily") or {}
     previous_confirmed = current.get("kryptexConfirmedDays") or {}
     new_usd = proposed.get("kryptexMiningDaily") or {}

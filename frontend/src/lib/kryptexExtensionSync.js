@@ -85,7 +85,8 @@ export async function applyKryptexExtensionPayload(payload) {
   const earnings = payload.earnings || {};
   // The account chart can sync from a browser without Kryptex Desktop.
   const hasEarnings = Object.keys(earnings.daily_sats || {}).length > 0 ||
-    Object.keys(earnings.daily_usd || {}).length > 0;
+    Object.keys(earnings.daily_usd || {}).length > 0 ||
+    Object.keys(earnings.worker_chart?.workers || {}).length > 0;
   const config = storage.getKryptexConfig();
   const status = [payload.local_status, payload.status]
     .find(value => value && typeof value === "object");

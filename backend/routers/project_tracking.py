@@ -476,7 +476,7 @@ async def receive_kryptex_machine(
     status = payload.get("status")
     if status is None and not any(
         isinstance(earnings.get(key), dict) and earnings[key]
-        for key in ("daily_sats", "daily_usd")
+        for key in ("daily_sats", "daily_usd", "worker_chart")
     ):
         raise HTTPException(status_code=422, detail="Kryptex status or earnings are required.")
 
