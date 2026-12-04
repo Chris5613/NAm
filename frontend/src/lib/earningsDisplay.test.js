@@ -6,7 +6,26 @@ import {
   buildTodayEarningsDisplay,
   todayProjectsDisplayTotal,
   honeygainObservedDailyUsd,
+  rentalEarningsForDisplay,
 } from "./earningsDisplay";
+
+test("Rentals popup resolves older responses only from matching dated records", () => {
+  const day = "2026-12-04";
+  const dashboard = {todayKey: day, days: [
+    {key: "2026-12-03", sources: {Rentals: .50},
+      provenance: {Rentals: "recorded-rabid-rental-payouts"}},
+    {key: day, sources: {Rentals: 3.25, Kryptex: 1.50},
+      provenance: {Rentals: "reconciled-kryptex-and-rabid-rentals"}},
+  ]};
+  const tracker = {kryptexMiningDaily: {[day]: 4},
+    kryptexRentalAttributionDaily: {[day]: {rentalUsd: 2.50}}};
+  expect(rentalEarningsForDisplay(dashboard, tracker)).toEqual({
+    today: {nebUsd: .75, kryptexPrlUsd: 2.50},
+    month: {nebUsd: 1.25, kryptexPrlUsd: 2.50},
+  });
+  expect(rentalEarningsForDisplay(dashboard, {...tracker, kryptexMiningDaily: {[day]: 5}}))
+    .toEqual({today: {}, month: {}});
+});
 
 test("today display merges server and local high-water totals", () => {
   const result = buildTodayEarningsDisplay({

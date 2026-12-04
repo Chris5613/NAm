@@ -6,7 +6,7 @@ import { useRollerCoinExtension } from "../hooks/useRollerCoinExtension";
 import { useKryptexExtension } from "../hooks/useKryptexExtension";
 import { useUnetworkExtension } from "../hooks/useUnetworkExtension";
 import { useSaladExtension } from "../hooks/useSaladExtension";
-import { buildSelectedEarningsBreakdown, buildAnnualEarningsBreakdown, buildDatedMonthDisplay, todayProjectsDisplayTotal, honeygainObservedDailyUsd } from "../lib/earningsDisplay";
+import { buildSelectedEarningsBreakdown, buildAnnualEarningsBreakdown, buildDatedMonthDisplay, todayProjectsDisplayTotal, honeygainObservedDailyUsd, rentalEarningsForDisplay } from "../lib/earningsDisplay";
 import { useBackendEarningsDashboard } from "@/hooks/useBackendEarningsDashboard";
 import { backendYieldIncomeRows } from "@/lib/backendYieldIncomeRows";
 import { useServerDailyIncome } from "../hooks/useServerDailyIncome";
@@ -220,13 +220,6 @@ function RentalsProjectCard({ todayUsd, monthUsd, rentalEarnings, logo, onLogoCh
               <span className={`shrink-0 text-[9px] ${hasEvidence ? "text-emerald-400" : "text-amber-300"}`}>● {hasEvidence ? "Tracked" : "Pending"}</span>
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{format(monthUsd)}</div>
-            <dl className="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
-              {sourceRows(rentalEarnings?.month).map(([source, amount]) => (
-                <div key={source} className="flex justify-between gap-2">
-                  <dt>{source}</dt><dd className="tabular-nums">{format(amount)}</dd>
-                </div>
-              ))}
-            </dl>
           </div>
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground"/>
         </button>
@@ -2323,7 +2316,7 @@ if (item.type === "rentals") return (
     onDeactivate={() => deactivateProject(item.key)}
     todayUsd={backendEarnings?.todaySources?.Rentals}
     monthUsd={backendEarnings?.monthlySources?.Rentals}
-    rentalEarnings={backendEarnings?.rentalEarnings}
+    rentalEarnings={rentalEarningsForDisplay(backendEarnings, kryptexTracker)}
     logo={projectLogos["rentals-project"] || ""}
     onLogoChange={value => setProjectLogo("rentals-project", value)}
   />

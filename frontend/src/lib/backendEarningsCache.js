@@ -240,10 +240,10 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   return {
     sourceOfCalculation: "backend-postgres",
     month, todayKey, days, weekDays, projectObservations,
-    rentalEarnings: {
+    rentalEarnings: data.rentalEarnings ? {
       today: rentalPeriod(data.rentalEarnings?.today),
       month: rentalPeriod(data.rentalEarnings?.month),
-    },
+    } : null,
     monthTotalUsd: data.monthTotalUsd, todayTotalUsd: data.todayTotalUsd,
     yesterdayTotalUsd: data.yesterdayTotalUsd,
     yesterdayDay: data.yesterdayDay,

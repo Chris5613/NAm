@@ -282,3 +282,37 @@ export function todayProjectsDisplayTotal(snapshot, todayKey) {
     }, 0);
   return projectEarned + (honeygainObservedDailyUsd(snapshot, todayKey) ?? 0);
 }
+export function rentalEarningsForDisplay(dashboard, kryptexTracker) {
+  if (dashboard?.rentalEarnings) return dashboard.rentalEarnings;
+  const today = {};
+  const month = {};
+  let monthComplete = true;
+  for (const row of dashboard?.days || []) {
+    const total = row.sources?.Rentals;
+    if (row.future || !Number.isFinite(total) || total <= 0) continue;
+    const period = {};
+    const provenance = row.provenance?.Rentals;
+    if (provenance === "recorded-rabid-rental-payouts") {
+      period.nebUsd = total;
+    } else if (provenance === "reconciled-kryptex-rental-workers") {
+      period.kryptexPrlUsd = total;
+    } else if (provenance === "reconciled-kryptex-and-rabid-rentals") {
+      const prl = kryptexTracker?.kryptexRentalAttributionDaily?.[row.key]?.rentalUsd;
+      const account = kryptexTracker?.kryptexMiningDaily?.[row.key];
+      const owned = row.sources?.Kryptex;
+      // Use the saved split only when it reconciles to this same dated snapshot.
+      if (Number.isFinite(prl) && prl > 0 && prl < total &&
+          Number.isFinite(account) && Number.isFinite(owned) &&
+          Math.abs(account - owned - prl) <= 1e-7) {
+        period.kryptexPrlUsd = prl;
+        period.nebUsd = Number((total - prl).toFixed(8));
+      }
+    }
+    if (!Object.keys(period).length) monthComplete = false;
+    if (row.key === dashboard.todayKey) Object.assign(today, period);
+    for (const [source, amount] of Object.entries(period)) {
+      month[source] = Number(((month[source] || 0) + amount).toFixed(8));
+    }
+  }
+  return {today, month: monthComplete ? month : {}};
+}
