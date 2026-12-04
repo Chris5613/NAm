@@ -207,6 +207,12 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   const validStamp = stamp => typeof stamp === "string" &&
     Number.isFinite(Date.parse(stamp));
   const nebTodayUsd = observations.neb?.todayUsd;
+  const rentalPeriod = period => {
+    const nebUsd = period?.nebUsd ?? null;
+    const kryptexPrlUsd = period?.kryptexPrlUsd ?? null;
+    return {nebUsd: validValue(nebUsd) ? nebUsd : null,
+      kryptexPrlUsd: validValue(kryptexPrlUsd) ? kryptexPrlUsd : null};
+  };
   const projectObservations = {
     neb: Number.isFinite(nebTodayUsd) && nebTodayUsd >= 0
       ? {todayUsd: nebTodayUsd} : null,
@@ -234,6 +240,10 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   return {
     sourceOfCalculation: "backend-postgres",
     month, todayKey, days, weekDays, projectObservations,
+    rentalEarnings: {
+      today: rentalPeriod(data.rentalEarnings?.today),
+      month: rentalPeriod(data.rentalEarnings?.month),
+    },
     monthTotalUsd: data.monthTotalUsd, todayTotalUsd: data.todayTotalUsd,
     yesterdayTotalUsd: data.yesterdayTotalUsd,
     yesterdayDay: data.yesterdayDay,

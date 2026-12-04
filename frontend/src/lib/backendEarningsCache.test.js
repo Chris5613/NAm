@@ -38,6 +38,16 @@ test("backend only and source-total parity validation", () => {
   expect(validateBackendEarningsSnapshot({...data,monthTotalUsd:200},"2026-11","2026-11-14")).toBeNull();
   expect(validateBackendEarningsSnapshot({...data,todayTotalUsd:6},"2026-11","2026-11-14")).toBeNull();
 });
+test("the cache retains recorded NEB and PRL rental earnings separately", () => {
+  const storage = store(), data = backend();
+  data.rentalEarnings = {today: {nebUsd: .60}, month: {nebUsd: 1, kryptexPrlUsd: 1.25}};
+  writeBackendEarningsCache(7, "2026-11", data, storage);
+  const cached = readBackendEarningsCache(7, "2026-11", "2026-11-14", storage);
+  expect(cached.data.rentalEarnings).toEqual({
+    today: {nebUsd: .60, kryptexPrlUsd: null},
+    month: {nebUsd: 1, kryptexPrlUsd: 1.25},
+  });
+});
 test("cached dashboard is account-specific and not reused on Pacific midnight", () => {
   const storage = store(), data = backend(), now = Date.parse("2026-11-15T04:00:00Z");
   writeBackendEarningsCache(7,"2026-11",data,storage,now);

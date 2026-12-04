@@ -23,6 +23,10 @@ class BackendEarningsDashboardTests(unittest.TestCase):
         self.assertEqual(panel["todaySources"], {"Kryptex": 2.25, "Neb": .90, "Rentals": 1.85})
         self.assertEqual(panel["monthlySources"]["Rentals"], 2.25)
         self.assertEqual(panel["monthTotalUsd"], 5.40)
+        self.assertEqual(panel["rentalEarnings"], {
+            "today": {"nebUsd": .60, "kryptexPrlUsd": 1.25},
+            "month": {"nebUsd": 1.0, "kryptexPrlUsd": 1.25},
+        })
 
     def test_recorded_rabid_earnings_are_used_for_today_and_after_rollover(self):
         today = "2026-12-02"

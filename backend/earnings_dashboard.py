@@ -42,6 +42,7 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
     previous = mapping(mapping(server_record).get("sources"))
     sources = {}
     provenance = {}
+    rental_sources = {}
     for name, value in previous.items():
         amount = safe(value)
         if amount is not None and name and len(str(name)) <= 100:
@@ -69,11 +70,13 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
     rental = safe(split.get("rentalUsd"))
     account = safe(sources.get("Kryptex"))
     if confirmed.get(day) is True and rental is not None and account is not None and 0 < rental <= account:
+        rental_sources["kryptexPrlUsd"] = rental
         overwrite("Kryptex", round(account - rental, 8), "confirmed-kryptex-owned-mining")
         overwrite("Rentals", rental, "reconciled-kryptex-rental-workers")
 
     rental_neb = safe(rental_neb_usd)
     if rental_neb:
+        rental_sources["nebUsd"] = rental_neb
         rental_basis = provenance.get("Rentals", "recorded-rabid-rental-payouts")
         if rental_basis == "reconciled-kryptex-rental-workers":
             rental_basis = "reconciled-kryptex-and-rabid-rentals"
@@ -128,6 +131,7 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
     }
     return {
         "sources": sources,
+        "rentalSourcesUsd": rental_sources,
         "value": round(sum(sources.values()), 8) if sources else None,
         "provenance": provenance,
         "provisionalSources": provisional,
@@ -181,18 +185,21 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         }
         if result["future"]:
             result.update(value=None, sources={}, provisionalSources=[],
-                          correctedSourcesUsd={}, provenance={})
+                          correctedSourcesUsd={}, provenance={}, rentalSourcesUsd={})
         cache[day] = result
         return result
 
     days = [day_row(f"{month}-{i:02d}") for i in range(1, month_days + 1)]
     month_total = round(sum(row["value"] or 0 for row in days), 8)
     month_sources = {}
+    month_rental_sources = {}
     for row in days:
         if row["future"]:
             continue
         for name, amount in row["sources"].items():
             month_sources[name] = round(month_sources.get(name, 0) + amount, 8)
+        for name, amount in row["rentalSourcesUsd"].items():
+            month_rental_sources[name] = round(month_rental_sources.get(name, 0) + amount, 8)
 
     week_start = today - timedelta(days=today.weekday())
     week_days = []
@@ -226,6 +233,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
         "monthlySources": month_sources,
         "todayTotalUsd": today_row["value"],
         "todaySources": today_row["sources"],
+        "rentalEarnings": {"today": today_row["rentalSourcesUsd"], "month": month_rental_sources},
         "yesterdayTotalUsd": yesterday_row["value"],
         "yesterdayDay": yesterday_row["key"],
         "weeklyTotalUsd": week_total,

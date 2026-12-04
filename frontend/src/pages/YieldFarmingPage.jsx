@@ -199,12 +199,16 @@ function RentalsExpenses({ pendingEntryId, saving, setSaving }) {
   );
 }
 
-function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactivate }) {
+function RentalsProjectCard({ todayUsd, monthUsd, rentalEarnings, logo, onLogoChange, onDeactivate }) {
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
   const pendingEntryId = useRef(null);
   const format = value => value == null || !Number.isFinite(Number(value)) ? "—" : "$" + Number(value).toFixed(4);
   const hasEvidence = monthUsd != null || todayUsd != null;
+  const sourceRows = period => [
+    ["NEB", period?.nebUsd],
+    ["Kryptex PRL", period?.kryptexPrlUsd],
+  ];
   return (
     <div className="overflow-hidden rounded-2xl border border-border/60 bg-[#13181e] shadow-sm transition-all duration-200 hover:border-border hover:bg-[#171d24]">
       <div className="flex w-full min-w-0 items-start gap-2 px-3.5 py-2.5">
@@ -216,6 +220,13 @@ function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactiva
               <span className={`shrink-0 text-[9px] ${hasEvidence ? "text-emerald-400" : "text-amber-300"}`}>● {hasEvidence ? "Tracked" : "Pending"}</span>
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{format(monthUsd)}</div>
+            <dl className="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
+              {sourceRows(rentalEarnings?.month).map(([source, amount]) => (
+                <div key={source} className="flex justify-between gap-2">
+                  <dt>{source}</dt><dd className="tabular-nums">{format(amount)}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
           <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground"/>
         </button>
@@ -238,10 +249,20 @@ function RentalsProjectCard({ todayUsd, monthUsd, logo, onLogoChange, onDeactiva
             </div>
           </DialogHeader>
           <div className="space-y-3">
-            {[["Today's earnings", todayUsd], ["This month's earnings", monthUsd]].map(([label, value]) => (
+            {[
+              ["Today's earnings", todayUsd, rentalEarnings?.today],
+              ["This month's earnings", monthUsd, rentalEarnings?.month],
+            ].map(([label, value, period]) => (
               <div key={label} className="rounded-xl border border-border/50 px-4 py-3">
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
                 <div className="mt-1 text-lg font-semibold tabular-nums">{format(value)}</div>
+                <dl className="mt-2 space-y-1 text-sm">
+                  {sourceRows(period).map(([source, amount]) => (
+                    <div key={source} className="flex justify-between gap-2">
+                      <dt>{source}</dt><dd className="tabular-nums">{format(amount)}</dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
             ))}
             <RentalsExpenses pendingEntryId={pendingEntryId} saving={saving} setSaving={setSaving} />
@@ -2302,6 +2323,7 @@ if (item.type === "rentals") return (
     onDeactivate={() => deactivateProject(item.key)}
     todayUsd={backendEarnings?.todaySources?.Rentals}
     monthUsd={backendEarnings?.monthlySources?.Rentals}
+    rentalEarnings={backendEarnings?.rentalEarnings}
     logo={projectLogos["rentals-project"] || ""}
     onLogoChange={value => setProjectLogo("rentals-project", value)}
   />
