@@ -2313,6 +2313,18 @@ if (
   item.type ===
   "kryptex"
 ) {
+  const rentalIncome = Object.entries(kryptexTracker?.kryptexRentalAttributionDaily || {});
+  const rentalLifetime = rentalIncome.reduce((sum, [, split]) =>
+    sum + Math.max(0, Number(split?.rentalUsd) || 0), 0);
+  const rentalMonth = rentalIncome.reduce((sum, [day, split]) =>
+    day.startsWith(todayKey.slice(0, 7)) ? sum + Math.max(0, Number(split?.rentalUsd) || 0) : sum, 0);
+  const ownedKryptexStats = {
+    ...kryptexStats,
+    monthUsd: hasServerToday && backendEarnings?.month === todayKey.slice(0, 7)
+      ? backendEarnings.monthlySources?.Kryptex ?? Math.max(0, kryptexStats.monthUsd - rentalMonth)
+      : Math.max(0, kryptexStats.monthUsd - rentalMonth),
+    lifetimeUsd: Math.max(0, kryptexStats.lifetimeUsd - rentalLifetime),
+  };
   return (
     <KryptexProjectCard
       todayUsd={Number(displayDailySourceTotals["Kryptex"]) || 0}
@@ -2337,7 +2349,7 @@ if (
         kryptexConnected
       }
       stats={
-        kryptexStats
+        ownedKryptexStats
       }
       message={
         kryptexMessage
