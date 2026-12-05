@@ -236,12 +236,20 @@ def calculate_net_worth(assets, business, crypto_total=0):
             "needsTransferReconciliation": overlap > 0}
 
 
-def build_statement_rows(base_rows, ledger_entries, cash_opening=None,
-                         payable_opening=None):
-    """Project Cash / Bank and AP against recorded ledger movements.
+def neb_journal_activity(entries):
+    return activity(
+        [entry for entry in entries_list(entries)
+         if isinstance(entry, dict) and not entry.get("automatic")],
+        "balance:asset:project:neb",
+    )
 
-    Observed platform balances already include income. Only BANK and PAYABLE
-    are projected from journal movements, never a second copy of mining yield.
+
+def build_statement_rows(base_rows, ledger_entries, cash_opening=None,
+                         payable_opening=None, neb_opening_adjustment=0):
+    """Apply ledger movements to Cash, AP and the NEB asset.
+
+    Only explicit NEB postings adjust its observed base valuation. Automatic
+    mining accruals are already reflected in the provider observations.
     """
     rows = [dict(r) for r in entries_list(base_rows) if isinstance(r, dict)]
     cash_delta = activity(ledger_entries, "cash")
@@ -294,6 +302,17 @@ def build_statement_rows(base_rows, ledger_entries, cash_opening=None,
             "end": cents(payable_start + payable_delta),
             "journalChange": payable_delta, "source": "ledger",
         })
+    neb = next((row for row in rows if row.get("id") == "project:neb"), None)
+    if neb is not None:
+        opening_adjustment = number(neb_opening_adjustment)
+        neb_delta = neb_journal_activity(ledger_entries)
+        start, end = maybe_number(neb.get("start")), maybe_number(neb.get("end"))
+        if start is not None:
+            neb["start"] = cents(start + opening_adjustment)
+        if end is not None:
+            neb["end"] = cents(end + opening_adjustment + neb_delta)
+        if neb_delta:
+            neb["journalChange"] = neb_delta
     return rows
 
 
@@ -475,7 +494,8 @@ def evaluate_statement(data):
     devices = entries_list(data.get("devices"))
     statement_rows = build_statement_rows(
         data.get("rows"), ledger,
-        data.get("cashOpening"), data.get("payableOpening"))
+        data.get("cashOpening"), data.get("payableOpening"),
+        data.get("nebOpeningAdjustment"))
     return {
         "sourceOfCalculation": "backend-financial-core",
         "month": month,

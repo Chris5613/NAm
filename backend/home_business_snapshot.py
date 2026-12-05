@@ -6,7 +6,7 @@ revenue, and never writes an inferred bank opening or financial transaction.
 import re
 from .financial_core import (
     cents, number, maybe_number, normalize_lines, activity,
-    phone_asset_rows, build_statement_rows, sum_business_rows,
+    phone_asset_rows, build_statement_rows, sum_business_rows, neb_journal_activity,
 )
 from .financial_balance_rows import financial_balance_rows, with_journal_equipment
 from .financial_historical_ledger import movement_entries
@@ -118,6 +118,13 @@ def payable_opening(month, journal):
     ))
 
 
+def neb_opening_adjustment(month, journal):
+    return neb_journal_activity([
+        entry for entry in journal if isinstance(entry, dict)
+        and entry.get("date") and str(entry["date"])[:7] < month
+    ])
+
+
 def financial_statement_openings(settings, month):
     """Read-only statement openings from persisted, authenticated settings.
 
@@ -135,6 +142,7 @@ def financial_statement_openings(settings, month):
             month, source.get("financials_bank_openings_v1"),
             journal, movements),
         "payableOpening": payable_opening(month, journal),
+        "nebOpeningAdjustment": neb_opening_adjustment(month, journal),
     }
 
 
@@ -189,7 +197,8 @@ def home_business_snapshot(settings, month, bitcoin_usd=None, neb_holding=None, 
         base, [{**entry, "lines": normalize_lines(entry)} for entry in manual] +
         projected + power_entries,
         cash_opening(month, settings.get("financials_bank_openings_v1"),
-                     journal, moves), payable_opening(month, journal))
+                     journal, moves), payable_opening(month, journal),
+        neb_opening_adjustment(month, journal))
     business = sum_business_rows(statement)
     # Unknown balances remain unknown: never replace missing wallet evidence
     # with a manufactured zero.

@@ -1,6 +1,7 @@
 import copy
 import unittest
 
+from backend.financial_core import evaluate_statement
 from backend.home_business_snapshot import (
     home_business_snapshot, current_live_assets, cash_opening,
     financial_statement_openings,
@@ -55,6 +56,49 @@ class HomeBusinessSnapshotTests(unittest.TestCase):
         unpriced = home_business_snapshot(self.saved, "2026-11", 50, {"quantity": 15.25, "valueUsd": None})
         self.assertIsNone(unpriced["live"]["neb"])
         self.assertTrue(unpriced["business"]["incomplete"])
+
+    def test_neb_payout_and_sale_update_financials_and_home(self):
+        month = "2026-12"
+        payout = {"date": month + "-04", "lines": [
+            {"account": "balance:asset:project:neb", "debit": 1.95},
+            {"account": "revenue", "credit": 1.95},
+        ]}
+        sale = {"date": month + "-05", "lines": [
+            {"account": "cash", "debit": 1.95},
+            {"account": "balance:asset:project:neb", "credit": 1.95},
+        ]}
+        source_row = {"id": "project:neb", "category": "digital", "start": 0, "end": 10}
+        baseline = home_business_snapshot({}, month, neb_holding={"valueUsd": 0})
+        other_assets = baseline["business"]["knownSubtotal"]
+        for entries, expected in (([payout], 11.95), ([payout, sale], 10)):
+            saved = {"financials_journal_v1": entries}
+            financials = evaluate_statement({
+                "month": month, "rows": [source_row], "entries": entries,
+                **financial_statement_openings(saved, month),
+            })
+            home = home_business_snapshot(saved, month, neb_holding={"valueUsd": 10})
+            self.assertEqual(financials["statementRows"][0]["end"], expected)
+            self.assertEqual(financials["displayTotals"]["knownAssetsSubtotal"], expected)
+            self.assertAlmostEqual(home["business"]["knownSubtotal"] - other_assets, expected)
+            self.assertEqual(home["live"]["neb"], 10)
+        self.assertEqual(source_row["end"], 10)
+
+    def test_prior_neb_postings_carry_forward_without_inventing_a_quote(self):
+        month = "2027-01"
+        payout = {"date": "2026-12-04", "lines": [
+            {"account": "balance:asset:project:neb", "debit": 1.95},
+            {"account": "revenue", "credit": 1.95},
+        ]}
+        saved = {"financials_journal_v1": [payout]}
+        for quote, expected in ((10, 11.95), (None, None)):
+            result = evaluate_statement({
+                "month": month, "entries": [], "rows": [
+                    {"id": "project:neb", "category": "digital", "start": 8, "end": quote},
+                ],
+                **financial_statement_openings(saved, month),
+            })
+            self.assertEqual(result["statementRows"][0]["start"], 9.95)
+            self.assertEqual(result["statementRows"][0]["end"], expected)
 
     def test_free_power_month_does_not_post_saved_nominal_cost(self):
         saved = copy.deepcopy(self.saved)
