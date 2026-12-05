@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, ChartNoAxesCombined, Coins, Cpu, Home, Layers3, Plus, Target, Zap, X } from "lucide-react";
+import { CalendarDays, ChartNoAxesCombined, Coins, Cpu, Home, Layers3, Plus, Zap, X } from "lucide-react";
 import { api } from "@/lib/apiClient";
 import { remoteStorage, subscribe } from "@/lib/serverStore";
 import { useBackendBitcoinValuation } from "@/hooks/useBackendBitcoinValuation";
@@ -24,7 +24,7 @@ import { formatEstimatedPaybackMonths } from "@/lib/backendHardwarePaybackCache"
 
 
 
-import { formatCurrency, getCurrentMonthKey, loadProjectPayback, saveProjectPayback } from "@/lib/yieldFarmingAccounting";
+import { formatCurrency, getCurrentMonthKey, loadPositions } from "@/lib/yieldFarmingAccounting";
 
 const panel = "rounded-2xl border border-[#242b33] bg-[#0d1014] shadow-[0_12px_36px_rgba(0,0,0,0.16)]";
 const HARDWARE_KEY = "hardware_payback_devices_v1";
@@ -188,16 +188,11 @@ export default function SideHustleDashboard() {
   // All income cards read the same backend-owned server projection.
   const [activeView, setActiveView] = useState("overview");
   const [clock, setClock] = useState(Date.now());
-  const [addModal, setAddModal] = useState(null);
+  const [hardwareModalOpen, setHardwareModalOpen] = useState(false);
   const [hardwareDraft, setHardwareDraft] = useState({ name: "", cost: "", power: "", source: "", sources: [], startMonth: getCurrentMonthKey() });
-  const [projectDraft, setProjectDraft] = useState({ id: "", cost: "" });
   const [addError, setAddError] = useState("");
   const [photoLoading, setPhotoLoading] = useState(false);
   const [savingHardware, setSavingHardware] = useState(false);
-  const [projectBreakEven, setProjectBreakEven] = useState(null);
-  const [projectBreakEvenError, setProjectBreakEvenError] = useState(false);
-  const [projectRevision, setProjectRevision] = useState(0);
-
   const refreshPower = useCallback(async () => {
     try {
       const snapshot = await api.get("/api/power/status");
@@ -210,44 +205,7 @@ export default function SideHustleDashboard() {
     }
   }, [user?.id]);
 
-  useEffect(() => subscribe(() => {
-    setHardware(readHardware());
-    setProjectRevision(current => current + 1);
-  }), []);
-  // The authenticated backend owns break-even earnings, remaining costs and
-  // estimated days. The frontend only displays and sorts these verified rows.
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const result = await api.get("/api/project-tracking/project-break-even");
-        if (result?.sourceOfCalculation !== "backend-project-break-even" ||
-            !Array.isArray(result.rows) ||
-            !result.rows.every(row => typeof row.id === "string" &&
-              typeof row.name === "string" &&
-              ["earned", "daily", "spent", "recoveredPct"].every(key =>
-                Number.isFinite(row[key])) &&
-              (row.daysToProfit == null ||
-                (Number.isInteger(row.daysToProfit) && row.daysToProfit >= 0)))) {
-          throw new Error("Incomplete backend break-even response");
-        }
-        if (active) {
-          setProjectBreakEven(result);
-          setProjectBreakEvenError(false);
-        }
-      } catch {
-        if (active) setProjectBreakEvenError(true);
-      }
-    };
-    // Saved setting edits debounce for 600ms before backend reconciliation.
-    const initial = window.setTimeout(refresh, projectRevision ? 900 : 0);
-    const interval = window.setInterval(refresh, 90000);
-    return () => {
-      active = false;
-      window.clearTimeout(initial);
-      window.clearInterval(interval);
-    };
-  }, [projectRevision]);
+  useEffect(() => subscribe(() => setHardware(readHardware())), []);
   useEffect(() => {
     refreshPower();
     const powerTimer = window.setInterval(refreshPower, 15000);
@@ -275,11 +233,6 @@ export default function SideHustleDashboard() {
     ? (passiveIncomeToday - yesterdayIncome) / yesterdayIncome * 100
     : null;
 
-
-  const backendBreakEvenRows = Array.isArray(projectBreakEven?.rows) ? projectBreakEven.rows : [];
-  const incompleteProjects = backendBreakEvenRows
-    .filter(row => row.spent > 0 && row.recovered !== true)
-    .sort((a,b) => b.recoveredPct - a.recoveredPct || b.daily - a.daily);
 
   const latest = power?.latest || null;
   const totalWatts = Number(latest?.totalWatts) || 0;
@@ -313,25 +266,23 @@ export default function SideHustleDashboard() {
     }));
 
   const addSourceOptions = distinctSourceNames([
-    ...backendBreakEvenRows.map(project => project.name),
+    "Bixberry", "Kryptex", "Loopscale", "Lulo", "RollerCoin", "Salad", "Unetwork",
+    ...loadPositions().map(position => position.platform),
     ...(backendPortfolio?.projects || []).map(project => project.name),
     ...Object.keys(backendEarnings?.monthlySources || {}),
   ]).sort((a, b) => a.localeCompare(b));
-  const projectAddOptions = [...backendBreakEvenRows]
-    .filter(project => project.id && project.name)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  function openAddModal(kind) {
+  function openHardwareAdd() {
     setAddError("");
-    if (kind === "hardware") setHardwareDraft({
-      name: "", cost: "", power: "", source: "", sources: [], startMonth: currentMonthKey, earningsStartDay:pacificDayKey(Date.now()),
+    setHardwareDraft({
+      name: "", cost: "", power: "", source: "", sources: [],
+      startMonth: currentMonthKey, earningsStartDay: pacificDayKey(Date.now()),
     });
-    if (kind === "project") setProjectDraft({ id: "", cost: "" });
-    setAddModal(kind);
+    setHardwareModalOpen(true);
   }
   function openHardwareEditor(device) {
     setAddError("");
     setHardwareDraft({ ...device, sources:hardwareSources(device), earningsStartDay:device.earningsStartDay || "" });
-    setAddModal("hardware");
+    setHardwareModalOpen(true);
   }
   async function saveHardware(event) {
     event.preventDefault();
@@ -365,31 +316,13 @@ export default function SideHustleDashboard() {
       remoteStorage.setItem(HARDWARE_KEY, JSON.stringify(reviewed));
       window.dispatchEvent(new Event("hardware-payback-updated"));
       setHardware(reviewed);
-      setAddModal(null);
+      setHardwareModalOpen(false);
     } catch (error) {
       setAddError(error?.message || "Backend checkpoint verification unavailable");
     } finally {
       setSavingHardware(false);
     }
   }
-  function saveProjectCost(event) {
-    event.preventDefault();
-    const selected = projectAddOptions.find(project => project.id === projectDraft.id);
-    const cost = Number(projectDraft.cost);
-    if (!selected || !projectDraft.cost.trim() || !Number.isFinite(cost) || cost <= 0) {
-      setAddError("Choose an existing project and enter a cost greater than $0.");
-      return;
-    }
-    const next = { ...loadProjectPayback(), [selected.id]: {
-      totalSpent: cost, updatedAt: new Date().toISOString(),
-    } };
-    saveProjectPayback(next);
-    // Hide stale recovery figures until the backend reflects the new cost.
-    setProjectBreakEven(null);
-    setProjectRevision(current => current + 1);
-    setAddModal(null);
-  }
-
   return <div className="min-w-0 space-y-3 pb-8 text-white" data-testid="side-hustle-dashboard">
     <div className="flex flex-wrap items-center justify-between gap-2 px-1">
       <h1 className="text-lg font-semibold text-white">Crypto Dashboard</h1>
@@ -457,7 +390,7 @@ export default function SideHustleDashboard() {
         tone="amber"
       />
     </div>
-    <div className="grid min-w-0 items-stretch gap-3 xl:grid-cols-2">
+    <div className="grid min-w-0">
       <section className={panel + " min-h-[210px] min-w-0 overflow-hidden px-4 pb-3 pt-3.5"}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
@@ -468,7 +401,7 @@ export default function SideHustleDashboard() {
           </div>
           <button
             type="button"
-            onClick={() => openAddModal("hardware")}
+            onClick={openHardwareAdd}
             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.08] px-2.5 text-[10px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/15"
           >
             <Plus className="h-3.5 w-3.5"/>
@@ -553,54 +486,6 @@ export default function SideHustleDashboard() {
             </div>;
           })}
           {!activeHardware.length && <p className="col-span-full rounded-xl border border-dashed border-[#2a343e] py-8 text-center text-xs text-[#778491]">{hardware.length ? "All hardware costs recovered." : "No hardware tracked yet."}</p>}
-        </div>
-      </section>
-      <section className={panel + " min-h-[210px] min-w-0 overflow-hidden px-4 pb-3 pt-3.5"}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <Target className="mt-0.5 h-4 w-4 text-[#a8b6c4]"/>
-            <div>
-              <h2 className="text-[15px] font-semibold leading-none">Project Break-Even</h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={!projectBreakEven || projectBreakEvenError}
-            onClick={() => openAddModal("project")}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.08] px-2.5 text-[10px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/15"
-          >
-            <Plus className="h-3.5 w-3.5"/>
-            Add
-          </button>
-        </div>
-
-        <div className="mt-3 divide-y divide-[#202932]">
-          {incompleteProjects.slice(0, 3).map(row => {
-            const spent = row.spent;
-            const earned = row.earned;
-            const ratio = Math.min(100, Math.max(0, row.recoveredPct));
-            const days = row.daysToProfit;
-            const meta = projectTableMeta(row.name);
-            return <div key={row.id} className="grid grid-cols-[minmax(0,.85fr)_minmax(120px,1.4fr)_52px_65px] items-center gap-3 py-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${meta.iconClass}`}>{meta.icon}</span>
-                <span className="truncate text-[11px] font-medium text-[#eef2f6]">{row.name}</span>
-              </div>
-              <div className="min-w-0">
-                <div className="h-2 overflow-hidden rounded-full bg-[#2a333c]">
-                  <div className="h-full rounded-full bg-emerald-400" style={{ width: `${ratio}%` }}/>
-                </div>
-                <p className="mt-1 text-[9px] tabular-nums text-[#7f8b97]">{money(earned)} / {money(spent)}</p>
-              </div>
-              <strong className="text-right text-[11px] font-semibold tabular-nums text-emerald-400">{ratio.toFixed(0)}%</strong>
-              <span className="text-right text-[9px] tabular-nums text-[#c0c8d0]">{days != null ? `~${days} days` : "—"}</span>
-            </div>;
-          })}
-          {!projectBreakEven && <p role="status" className="py-8 text-center text-xs text-[#778491]">
-            {projectBreakEvenError ? "Backend break-even data unavailable." : "Loading backend break-even data…"}
-          </p>}
-          {projectBreakEven && projectBreakEvenError && <p role="status" className="py-2 text-center text-xs text-amber-300">Showing last verified break-even figures while the backend refresh is unavailable.</p>}
-          {projectBreakEven && !incompleteProjects.length && <p className="py-8 text-center text-xs text-[#778491]">All configured projects have broken even.</p>}
         </div>
       </section>
     </div>
@@ -701,116 +586,92 @@ export default function SideHustleDashboard() {
     </div>
     </> : null}
     {activeView === "passive" && <div className="pt-1"><YieldFarmingPage/></div>}
-    {addModal && (
+    {hardwareModalOpen && (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-        onMouseDown={event => { if (event.target === event.currentTarget) setAddModal(null); }}>
-        <form onSubmit={addModal === "hardware" ? saveHardware : saveProjectCost}
-          role="dialog" aria-modal="true" aria-label={addModal === "hardware" ? (hardwareDraft.id ? "Edit hardware" : "Add hardware") : "Add project break-even cost"}
+        onMouseDown={event => { if (event.target === event.currentTarget) setHardwareModalOpen(false); }}>
+        <form onSubmit={saveHardware}
+          role="dialog" aria-modal="true" aria-label={hardwareDraft.id ? "Edit hardware" : "Add hardware"}
           className="w-full max-w-2xl max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain space-y-4 rounded-2xl border border-[#263342] bg-[#0b1017] p-5 sm:p-7 text-white shadow-2xl">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">{addModal === "hardware" ? (hardwareDraft.id ? "Edit hardware" : "Add hardware") : "Add project break-even cost"}</h2>
-            <button type="button" aria-label="Close" onClick={() => setAddModal(null)}
+            <h2 className="text-xl font-semibold">{hardwareDraft.id ? "Edit hardware" : "Add hardware"}</h2>
+            <button type="button" aria-label="Close" onClick={() => setHardwareModalOpen(false)}
               className="rounded-lg p-1 text-[#91a4b8] hover:bg-white/10 hover:text-white"><X className="h-5 w-5"/></button>
           </div>
-          {addModal === "hardware" ? (
-            <>
-              <label className="block text-sm">Hardware name
-                <input autoFocus required value={hardwareDraft.name} onChange={event => setHardwareDraft(current => ({ ...current, name: event.target.value }))}
-                  placeholder="RTX 5070" className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
-              </label>
-              <div className="space-y-2">
-                <span className="text-sm">Hardware photo</span>
-                <div className="flex items-center gap-3">
-                  <img src={hardwareImageFor(hardwareDraft)} alt="Hardware photo preview"
-                    className="h-20 w-32 shrink-0 rounded-lg border border-[#3c5267] bg-[#111b25] object-contain p-1"/>
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <input type="file" accept="image/jpeg,image/png,image/webp"
-                      aria-label="Upload hardware photo" disabled={photoLoading}
-                      onChange={async event=>{
-                        const file=event.target.files?.[0];if(!file)return;
-                        setPhotoLoading(true);setAddError("");
-                        try{
-                          const photo=await prepareHardwarePhoto(file);
-                          setHardwareDraft(current=>({...current,photo}));
-                        }catch(error){setAddError(error?.message || "Unable to load photo.");}
-                        finally{setPhotoLoading(false);event.target.value="";}
-                      }}
-                      className="block w-full text-xs text-[#aab9c6] file:mr-2 file:rounded-md file:border-0 file:bg-[#243a4e] file:px-2 file:py-1.5 file:text-white"/>
-                    {hardwareDraft.photo && <button type="button"
-                      onClick={()=>setHardwareDraft(current=>({...current,photo:""}))}
-                      className="text-xs text-rose-300 hover:underline">Remove photo</button>}
-                    <p className="text-[11px] text-[#91a4b8]">Optional JPG, PNG or WebP. RTX 5080 has a transparent default image.</p>
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm">Purchase cost ($)
-                  <input required type="number" min="0.01" step="0.01" value={hardwareDraft.cost}
-                    onChange={event => setHardwareDraft(current => ({ ...current, cost: event.target.value }))}
-                    className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
-                </label>
-                <label className="block text-sm">Power cost / month
-                  <input type="number" min="0" step="0.01" value={hardwareDraft.power}
-                    onChange={event => setHardwareDraft(current => ({ ...current, power: event.target.value }))}
-                    className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
-                </label>
-              </div>
-              <fieldset className="space-y-2">
-                <legend className="text-sm">Income sources (select multiple)</legend>
-                <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-[#3c5267] bg-[#111b25] p-2">
-                  {distinctSourceNames([...addSourceOptions,...hardwareSources(hardwareDraft)]).map(source=>
-                    <label key={source} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-white/5">
-                      <input type="checkbox" checked={hardwareSources(hardwareDraft).some(name=>name.toLocaleLowerCase("en-US")===source.toLocaleLowerCase("en-US"))}
-                        onChange={event=>setHardwareDraft(current=>{
-                          const selected=hardwareSources(current);
-                          const sources=event.target.checked ? distinctSourceNames([...selected,source]) : selected.filter(name=>name.toLocaleLowerCase("en-US")!==source.toLocaleLowerCase("en-US"));
-                          return {...current,sources,source:sources[0] || ""};
-                        })}
-                        className="h-4 w-4 accent-emerald-400"/>
-                      {source}
-                    </label>
-                  )}
-                </div>
-              </fieldset>
-              <label className="block text-sm">Purchase month
-                <input required type="month" max={currentMonthKey} value={hardwareDraft.startMonth}
-                  onChange={event => setHardwareDraft(current => ({ ...current, startMonth: event.target.value }))}
-                  className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
-              </label>
-              <label className="block text-sm">Earnings start date
-                <input type="date" max={pacificDayKey(Date.now())} value={hardwareDraft.earningsStartDay || ""}
-                  onChange={event=>setHardwareDraft(current=>({...current,earningsStartDay:event.target.value}))}
-                  className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
-                <span className="mt-1 block text-xs text-[#91a4b8]">Counts available daily earnings beginning at midnight Pacific on this date. New devices need an explicit start date. Income source changes take effect the next Pacific day; earlier provider credits remain unchanged.</span>
-              </label>
-            </>
-          ) : (
-            <>
-              <label className="block text-sm">Project
-                <select autoFocus required value={projectDraft.id}
-                  onChange={event => {
-                    const project = projectAddOptions.find(row => row.id === event.target.value);
-                    setProjectDraft({ id: event.target.value, cost: project?.spent > 0 ? String(project.spent) : "" });
+          <label className="block text-sm">Hardware name
+            <input autoFocus required value={hardwareDraft.name} onChange={event => setHardwareDraft(current => ({ ...current, name: event.target.value }))}
+              placeholder="RTX 5070" className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
+          </label>
+          <div className="space-y-2">
+            <span className="text-sm">Hardware photo</span>
+            <div className="flex items-center gap-3">
+              <img src={hardwareImageFor(hardwareDraft)} alt="Hardware photo preview"
+                className="h-20 w-32 shrink-0 rounded-lg border border-[#3c5267] bg-[#111b25] object-contain p-1"/>
+              <div className="min-w-0 flex-1 space-y-2">
+                <input type="file" accept="image/jpeg,image/png,image/webp"
+                  aria-label="Upload hardware photo" disabled={photoLoading}
+                  onChange={async event=>{
+                    const file=event.target.files?.[0];if(!file)return;
+                    setPhotoLoading(true);setAddError("");
+                    try{
+                      const photo=await prepareHardwarePhoto(file);
+                      setHardwareDraft(current=>({...current,photo}));
+                    }catch(error){setAddError(error?.message || "Unable to load photo.");}
+                    finally{setPhotoLoading(false);event.target.value="";}
                   }}
-                  className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3">
-                  <option value="" disabled>Select a project</option>
-                  {projectAddOptions.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm">Total spent ($)
-                <input required type="number" min="0.01" step="0.01" value={projectDraft.cost}
-                  onChange={event => setProjectDraft(current => ({ ...current, cost: event.target.value }))}
-                  placeholder="0.00" className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
-              </label>
-              <p className="text-xs text-[#91a4b8]">This sets the purchase cost for an existing project. Its tracked earnings are unchanged.</p>
-            </>
-          )}
+                  className="block w-full text-xs text-[#aab9c6] file:mr-2 file:rounded-md file:border-0 file:bg-[#243a4e] file:px-2 file:py-1.5 file:text-white"/>
+                {hardwareDraft.photo && <button type="button"
+                  onClick={()=>setHardwareDraft(current=>({...current,photo:""}))}
+                  className="text-xs text-rose-300 hover:underline">Remove photo</button>}
+                <p className="text-[11px] text-[#91a4b8]">Optional JPG, PNG or WebP. RTX 5080 has a transparent default image.</p>
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm">Purchase cost ($)
+              <input required type="number" min="0.01" step="0.01" value={hardwareDraft.cost}
+                onChange={event => setHardwareDraft(current => ({ ...current, cost: event.target.value }))}
+                className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
+            </label>
+            <label className="block text-sm">Power cost / month
+              <input type="number" min="0" step="0.01" value={hardwareDraft.power}
+                onChange={event => setHardwareDraft(current => ({ ...current, power: event.target.value }))}
+                className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
+            </label>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm">Income sources (select multiple)</legend>
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-[#3c5267] bg-[#111b25] p-2">
+              {distinctSourceNames([...addSourceOptions,...hardwareSources(hardwareDraft)]).map(source=>
+                <label key={source} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-white/5">
+                  <input type="checkbox" checked={hardwareSources(hardwareDraft).some(name=>name.toLocaleLowerCase("en-US")===source.toLocaleLowerCase("en-US"))}
+                    onChange={event=>setHardwareDraft(current=>{
+                      const selected=hardwareSources(current);
+                      const sources=event.target.checked ? distinctSourceNames([...selected,source]) : selected.filter(name=>name.toLocaleLowerCase("en-US")!==source.toLocaleLowerCase("en-US"));
+                      return {...current,sources,source:sources[0] || ""};
+                    })}
+                    className="h-4 w-4 accent-emerald-400"/>
+                  {source}
+                </label>
+              )}
+            </div>
+          </fieldset>
+          <label className="block text-sm">Purchase month
+            <input required type="month" max={currentMonthKey} value={hardwareDraft.startMonth}
+              onChange={event => setHardwareDraft(current => ({ ...current, startMonth: event.target.value }))}
+              className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
+          </label>
+          <label className="block text-sm">Earnings start date
+            <input type="date" max={pacificDayKey(Date.now())} value={hardwareDraft.earningsStartDay || ""}
+              onChange={event=>setHardwareDraft(current=>({...current,earningsStartDay:event.target.value}))}
+              className="mt-1 w-full rounded-lg border border-[#3c5267] bg-[#111b25] p-3"/>
+            <span className="mt-1 block text-xs text-[#91a4b8]">Counts available daily earnings beginning at midnight Pacific on this date. New devices need an explicit start date. Income source changes take effect the next Pacific day; earlier provider credits remain unchanged.</span>
+          </label>
           {addError && <p role="alert" className="text-sm text-rose-400">{addError}</p>}
           <div className="flex gap-2">
-            <button type="button" onClick={() => setAddModal(null)}
+            <button type="button" onClick={() => setHardwareModalOpen(false)}
               className="rounded-lg border border-[#3c5267] px-4 py-3 text-sm">Cancel</button>
             <button type="submit" disabled={photoLoading || savingHardware} className="flex-1 rounded-lg bg-emerald-400 px-4 py-3 text-sm font-semibold text-[#061810] disabled:opacity-50">
-              {savingHardware ? "Verifying…" : addModal === "hardware" ? (hardwareDraft.id ? "Save changes" : "Save hardware") : "Save project cost"}
+              {savingHardware ? "Verifying…" : hardwareDraft.id ? "Save changes" : "Save hardware"}
             </button>
           </div>
         </form>
