@@ -195,6 +195,34 @@ class RouteAccountingTests(unittest.TestCase):
             holding = asyncio.run(project_tracking.neb_holding(None))
         self.assertEqual(holding, {"quantity": 4.5, "valueUsd": 0.9})
 
+    def test_neb_withdrawal_persists_the_paid_checkpoint_without_reducing_it(self):
+        db, user = Mock(), SimpleNamespace(id=1)
+        miner = {"known": True, "paid_planck": 450_000_000}
+        old_reading = {"known": True, "paid_planck": 400_000_000}
+        key = project_tracking.NEB_WITHDRAWAL_KEY
+        saved = {}
+
+        def save(_db, user_id, setting_key, value):
+            saved[(user_id, setting_key)] = value
+
+        with patch.object(project_tracking, "private_accounting_profile",
+                          return_value={"rabidNebAddress": "personal"}), \
+             patch.object(project_tracking, "rabid_neb_miner",
+                          side_effect=[miner, old_reading, miner]), \
+             patch.object(project_tracking, "setting",
+                          side_effect=lambda _db, uid, setting_key: saved.get((uid, setting_key))), \
+             patch.object(project_tracking, "save_setting", side_effect=save) as persist:
+            for _ in range(2):
+                result = asyncio.run(project_tracking.record_neb_withdrawal(user, db))
+                self.assertEqual(result["withdrawnPlanck"], 450_000_000)
+            response = Mock(headers={})
+            reading = asyncio.run(project_tracking.read_rabid_neb(response, user, db))
+            self.assertEqual(reading, {"miner": miner, "withdrawnPlanck": 450_000_000})
+            self.assertEqual(project_tracking.neb_withdrawn_planck(db, 2, "personal"), 0)
+            self.assertEqual(project_tracking.neb_withdrawn_planck(db, 1, "other"), 0)
+            persist.assert_called_once()
+        self.assertEqual(saved, {(1, key): {"address": "personal", "paidPlanck": 450_000_000}})
+
     def test_unknown_neb_pool_balance_stays_unknown(self):
         with patch.object(project_tracking, "private_accounting_profile",
                           return_value={"rabidNebAddress": "configured-neb-test-address"}), \

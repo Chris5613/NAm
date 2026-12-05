@@ -1,5 +1,5 @@
 import RabidMiningCard from "@/components/RabidMiningCard";
-import { nebPaidUsd, useRabidMining } from "@/hooks/useRabidMining";
+import { nebBalanceUsd, useRabidMining } from "@/hooks/useRabidMining";
 import BixberryCard from "@/components/BixberryCard";
 import AcurastCard from "@/components/AcurastCard";
 import { useRollerCoinExtension } from "../hooks/useRollerCoinExtension";
@@ -1181,7 +1181,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       key: "rentals-project",
       amount: backendEarnings?.monthlySources?.Rentals ?? null,
     },
-    ...(rabidNebAddress ? [{type: "neb", key: "mining-project", amount: nebPaidUsd(mining)}] : []),
+    ...(rabidNebAddress ? [{type: "neb", key: "mining-project", amount: nebBalanceUsd(mining)}] : []),
   ];
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
   activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
@@ -2309,7 +2309,7 @@ if (item.type === "neb") return (
     onDeactivate={() => deactivateProject(item.key)}
     reading={mining}
     dailyUsd={hasServerToday ? backendEarnings.projectObservations?.neb?.todayUsd : null}
-    paidUsd={item.amount}
+    balanceUsd={item.amount}
     logo={projectLogos[item.key]}
     onLogoChange={value => setProjectLogo(item.key, value)}
   />

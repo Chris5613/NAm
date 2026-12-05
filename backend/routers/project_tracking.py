@@ -71,6 +71,7 @@ ACURAST_DAILY_PREFIX = "acurast_daily_balance_v1_"
 ACURAST_OPENING_KEY = "acurast_opening_earnings_v1"
 
 
+NEB_WITHDRAWAL_KEY = "project_neb_withdrawal_v1"
 RABID_EARNINGS_PREFIX = "yield_rabid_daily_earned_v1_"
 NEB_PAYOUT_START_DAY = "2026-12-01"
 RABID_POOL_API = "https://pool.rabidmining.com/api/pool/"
@@ -237,12 +238,49 @@ def recorded_rabid_earnings(db, user_id, start, end):
     return mining, rentals
 
 
+def neb_paid_planck(miner):
+    paid = miner.get("paid_planck") if miner and miner.get("known") else None
+    return paid if type(paid) is int and 0 <= paid <= 2**53 - 1 else None
+
+
+def neb_withdrawn_planck(db, user_id, address):
+    saved = setting(db, user_id, NEB_WITHDRAWAL_KEY)
+    if not isinstance(saved, dict) or saved.get("address") != address:
+        return 0
+    paid = saved.get("paidPlanck")
+    return paid if type(paid) is int and 0 <= paid <= 2**53 - 1 else 0
+
+
 @router.get("/rabid-neb")
-async def read_rabid_neb(response: Response, user: User = Depends(current_user)) -> dict:
-    """Read the configured NEB miner used by Passive Income."""
+async def read_rabid_neb(
+    response: Response, user: User = Depends(current_user), db: Session = Depends(get_db),
+) -> dict:
+    """Read the configured NEB miner and its tracked-balance checkpoint."""
     response.headers["Cache-Control"] = "private, no-store"
     address = private_accounting_profile()["rabidNebAddress"]
-    return {"miner": await rabid_neb_miner(address) if address else None}
+    miner = await rabid_neb_miner(address) if address else None
+    return {
+        "miner": miner,
+        "withdrawnPlanck": neb_withdrawn_planck(db, user.id, address) if address else 0,
+    }
+
+
+@router.post("/rabid-neb/withdraw")
+async def record_neb_withdrawal(
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+) -> dict:
+    """Reset the project card from the pool's cumulative paid counter."""
+    address = private_accounting_profile()["rabidNebAddress"]
+    paid = neb_paid_planck(await rabid_neb_miner(address)) if address else None
+    if paid is None:
+        raise HTTPException(503, "The confirmed NEB balance is unavailable. Try again when the pool reconnects.")
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    previous = neb_withdrawn_planck(db, user.id, address)
+    withdrawn = max(previous, paid)
+    if withdrawn > previous:
+        save_setting(db, user.id, NEB_WITHDRAWAL_KEY, {"address": address, "paidPlanck": withdrawn})
+    db.commit()
+    return {"withdrawnPlanck": withdrawn}
 
 
 async def neb_holding(user):
@@ -251,8 +289,8 @@ async def neb_holding(user):
         return None
     miner, price = await asyncio.gather(rabid_neb_miner(address), neb_price(user))
     # Use Passive Income's cumulative Paid amount for the NEB asset.
-    planck = miner.get("paid_planck") if miner and miner.get("known") else None
-    quantity = planck / 100_000_000 if type(planck) is int and planck >= 0 else None
+    planck = neb_paid_planck(miner)
+    quantity = planck / 100_000_000 if planck is not None else None
     quote = price.get("quote")
     value = quantity * quote["price"] if quantity is not None and quote else (
         0 if quantity == 0 else None

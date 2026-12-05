@@ -20,16 +20,23 @@ function miningReading(miner, today) {
     }
   }
   const owed = miner.balance_planck;
-  const paid = miner.paid_planck;
+  const paidPlanck = Number.isSafeInteger(miner.paid_planck) && miner.paid_planck >= 0
+    ? miner.paid_planck : null;
   return {
     earned,
     owed: Number.isFinite(owed) ? owed / 1e8 : null,
-    paid: Number.isFinite(paid) ? paid / 1e8 : null,
+    paid: paidPlanck == null ? null : paidPlanck / 1e8,
+    paidPlanck,
   };
 }
 
-export function nebPaidUsd(reading) {
-  const paid = reading.neb?.paid;
+export function nebTrackedQuantity(reading) {
+  const paid = reading.neb?.paidPlanck;
+  return Number.isSafeInteger(paid) ? Math.max(0, paid - (reading.withdrawnPlanck ?? 0)) / 1e8 : null;
+}
+
+export function nebBalanceUsd(reading) {
+  const paid = nebTrackedQuantity(reading);
   if (paid === 0) return 0;
   const price = reading.nebPriceUsd;
   return Number.isFinite(paid) && paid > 0 && Number.isFinite(price) && price > 0
@@ -49,13 +56,17 @@ export function useRabidMining(nebAddress, today) {
       refreshing = true;
       clearTimeout(timer);
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
-      const [miner, quote] = await Promise.all([
-        api.get("/api/project-tracking/rabid-neb").then(value => value?.miner).catch(() => null),
+      const [pool, quote] = await Promise.all([
+        api.get("/api/project-tracking/rabid-neb").catch(() => null),
         fetchWithCors("/neb-price", { signal }).then(value => value?.quote).catch(() => null),
       ]);
       refreshing = false;
       if (stopped) return;
-      setReading({ today, nebAddress, neb: miningReading(miner, today), nebPriceUsd: quote?.price });
+      setReading(previous => ({
+        today, nebAddress, neb: miningReading(pool?.miner, today), nebPriceUsd: quote?.price,
+        withdrawnPlanck: Math.max(pool?.withdrawnPlanck ?? 0,
+          previous?.nebAddress === nebAddress ? previous.withdrawnPlanck ?? 0 : 0),
+      }));
       timer = setTimeout(refresh, 60000);
     }
     const refreshWhenVisible = () => { if (!document.hidden) refresh(); };
@@ -68,6 +79,12 @@ export function useRabidMining(nebAddress, today) {
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [nebAddress, today]);
-  if (reading?.today === today && reading.nebAddress === nebAddress) return reading;
+  async function withdraw() {
+    const { withdrawnPlanck } = await api.post("/api/project-tracking/rabid-neb/withdraw");
+    setReading(previous => previous?.nebAddress === nebAddress
+      ? { ...previous, withdrawnPlanck: Math.max(previous.withdrawnPlanck ?? 0, withdrawnPlanck) }
+      : previous);
+  }
+  if (reading?.today === today && reading.nebAddress === nebAddress) return { ...reading, withdraw };
   return {};
 }
