@@ -410,7 +410,7 @@ export default function SideHustleDashboard() {
         </div>
 
 
-        <div className="mt-3 grid grid-cols-1 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))]">
+        <div className="mt-3 grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr))]">
           {[...activeHardware].sort((a, b) => {
             const rank = device => {
               const result = backendHardwareRows.get(String(device.id));
@@ -423,7 +423,7 @@ export default function SideHustleDashboard() {
             const difference = rank(a) - rank(b);
             return Number.isNaN(difference) || difference === 0
               ? String(a.name || "").localeCompare(String(b.name || "")) : difference;
-          }).slice(0, 4).map(row => {
+          }).map(row => {
             const name = String(row.name || "");
             const lowerName = name.toLowerCase();
             const meta = lowerName.includes("2080")
