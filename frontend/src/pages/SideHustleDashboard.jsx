@@ -450,31 +450,35 @@ export default function SideHustleDashboard() {
               onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openHardwareEditor(row);}}}
               className="flex h-full min-w-0 cursor-pointer flex-col rounded-xl border border-[#202a33] bg-[linear-gradient(180deg,#10151a_0%,#0d1217_100%)] p-3 transition-colors hover:border-emerald-500/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400"
             >
-              <div className="flex min-w-0 items-start justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <img src={hardwareImageFor(row)} alt="" className="h-10 w-12 shrink-0 object-contain"/>
                 <div className="min-w-0">
-                  <p className="break-words text-sm font-semibold text-[#eef2f6]">{row.name}</p>
-                  <p className="mt-0.5 break-words text-[10px] text-[#9aabb8]">{selectedSources.join(" · ") || meta?.brand || "Hardware"}</p>
+                  <p className="break-words text-sm font-semibold leading-tight text-[#eef2f6]">{row.name}</p>
+                  <p className="mt-1 break-words text-[11px] leading-tight text-[#9aabb8]">{selectedSources.join(" · ") || meta?.brand || "Hardware"}</p>
                 </div>
-                <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-400">
+              </div>
+
+              <div className="mt-3 flex items-center gap-2.5" aria-label="Payback progress">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#25313c]" aria-hidden="true">
+                  {cost != null && progress != null && (
+                    <div className="h-full rounded-full bg-emerald-400"
+                      style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}/>
+                  )}
+                </div>
+                <span className="shrink-0 text-xs font-semibold tabular-nums text-emerald-400">
                   {cost != null && progress != null ? percent(progress) : "—"}
                 </span>
               </div>
 
-              <div className="mt-2.5 flex h-20 items-center justify-center overflow-hidden rounded-lg border border-[#26313b] bg-[#0a0e12] p-1.5">
-                <img src={hardwareImageFor(row)} alt={row.name + " hardware"}
-                  className="h-full w-full object-contain"/>
-              </div>
-
-              {row.earningsStartDay && <p className="mt-2 text-[10px] text-[#9aabb8]">Earnings since {row.earningsStartDay}</p>}
               <dl className="mt-auto pt-2.5">
                 <div className="grid grid-cols-2 gap-2 border-t border-[#25313c] pt-2.5">
                   <div className="min-w-0">
                     <dt className="text-[10px] text-[#9aabb8]">Amount Spent</dt>
-                    <dd className="mt-0.5 break-words text-sm font-semibold tabular-nums text-amber-400">{cost == null ? "—" : money(cost)}</dd>
+                    <dd className="mt-0.5 break-words text-base font-semibold tabular-nums text-amber-400">{cost == null ? "—" : money(cost)}</dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-[10px] text-[#9aabb8]">Earned so far</dt>
-                    <dd className="mt-0.5 break-words text-sm font-semibold tabular-nums text-[#eef2f6]">{recovered == null ? "—" : money(recovered)}</dd>
+                    <dd className="mt-0.5 break-words text-base font-semibold tabular-nums text-[#eef2f6]">{recovered == null ? "—" : money(recovered)}</dd>
                   </div>
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-t border-[#25313c] pt-2">
@@ -484,6 +488,7 @@ export default function SideHustleDashboard() {
                     : "No reliable estimate available yet"}>{payoffLabel}</dd>
                 </div>
               </dl>
+              {row.earningsStartDay && <p className="mt-1.5 text-[10px] text-[#8fa0ad]">Earnings since {row.earningsStartDay}</p>}
             </div>;
           })}
           {!activeHardware.length && <p className="col-span-full rounded-xl border border-dashed border-[#2a343e] py-8 text-center text-xs text-[#778491]">{hardware.length ? "All hardware costs recovered." : "No hardware tracked yet."}</p>}
