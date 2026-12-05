@@ -74,7 +74,10 @@ def financial_balance_rows(month, records, live, devices, current_month):
         key = asset_key(name)
         if key and key not in candidates:
             candidates[key] = name
-    first_month = {"bixberry": "2026-11", "honeygain": "2026-11", "neb": "2026-12"}
+    first_month = {
+        "bixberry": "2026-11", "honeygain": "2026-11",
+        "neb": "2026-12", "acurast": "2026-12",
+    }
     for key, name in candidates.items():
         # Retired Grass, Rate X, and Rentals are not current Financials Balance Sheet assets.
         # Preserve previously locked historical months and the project feed;
@@ -90,7 +93,7 @@ def financial_balance_rows(month, records, live, devices, current_month):
             start = maybe_number(old.get("end"))
         # Confirmed zero openings apply to the first tracked month only.
         if (start is None and month == first_month.get(key)
-                and not current.get("locked") and (key == "neb" or not old)):
+                and not current.get("locked") and (key in ("neb", "acurast") or not old)):
             start = 0.0
         end = (maybe_number(live.get(key)) if month == current_month and
                maybe_number(live.get(key)) is not None else

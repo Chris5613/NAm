@@ -34,6 +34,19 @@ from backend.financial_core import phone_asset_rows
 
 
 class FinancialBalanceRowsTests(unittest.TestCase):
+    def test_acurast_december_zero_opening_shows_live_change(self):
+        records = {"2026-11": {"items": [{"name": "Acurast", "end": None}]}}
+        rows = financial_balance_rows("2026-12", records,
+                                      {"acurast": 0.39}, [], "2026-12")
+        acurast = next(row for row in rows if row["id"] == "project:acurast")
+        self.assertEqual(acurast["start"], 0)
+        self.assertEqual(acurast["end"] - acurast["start"], 0.39)
+
+        rows = financial_balance_rows("2027-01", {},
+                                      {"acurast": 0.50}, [], "2027-01")
+        acurast = next(row for row in rows if row["id"] == "project:acurast")
+        self.assertIsNone(acurast["start"])
+
     def test_honeygain_november_inception_reconciles_balance_change(self):
         records = {"2026-10": {"items": []}, "2026-11": {"items": []}}
         rows = financial_balance_rows("2026-11", records,
