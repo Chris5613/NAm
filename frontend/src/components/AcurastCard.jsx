@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
+import { ProjectDeactivateButton, ProjectLogoButton } from "@/components/YieldFarmingComponents";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatCurrency } from "@/lib/yieldFarmingAccounting";
 
-export default function AcurastCard({ balance, balanceUsd, logo, onLogoChange }) {
+export default function AcurastCard({ balance, balanceUsd, logo, onLogoChange, onDeactivate }) {
   const [expanded, setExpanded] = useState(false);
   const amount = Number.isFinite(balance)
     ? `${balance.toLocaleString("en-US", { maximumFractionDigits: 12 })} ACU`
@@ -26,7 +26,10 @@ export default function AcurastCard({ balance, balanceUsd, logo, onLogoChange })
       </div>
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="max-w-lg" aria-describedby={undefined}>
-          <DialogHeader><DialogTitle>Acurast</DialogTitle></DialogHeader>
+          <DialogHeader className="flex-row items-center justify-between space-y-0 pr-7">
+            <DialogTitle>Acurast</DialogTitle>
+            <ProjectDeactivateButton onDeactivate={onDeactivate} onClose={() => setExpanded(false)} />
+          </DialogHeader>
           <div className="text-lg font-semibold tabular-nums">{amount}</div>
         </DialogContent>
       </Dialog>

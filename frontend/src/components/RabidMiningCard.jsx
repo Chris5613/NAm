@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronRight, Pickaxe } from "lucide-react";
-import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
+import { ProjectDeactivateButton, ProjectLogoButton } from "@/components/YieldFarmingComponents";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const quantity = value => value == null ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 8 });
@@ -8,7 +8,7 @@ const unitPrice = new Intl.NumberFormat("en-US", {
   style: "currency", currency: "USD", maximumFractionDigits: 8,
 });
 
-export default function RabidMiningCard({ reading, dailyUsd, paidUsd, logo, onLogoChange }) {
+export default function RabidMiningCard({ reading, dailyUsd, paidUsd, logo, onLogoChange, onDeactivate }) {
   const [expanded, setExpanded] = useState(false);
   const amount = dailyUsd == null ? "—" : "$" + dailyUsd.toFixed(2);
   const tracked = Boolean(reading.neb);
@@ -33,7 +33,10 @@ export default function RabidMiningCard({ reading, dailyUsd, paidUsd, logo, onLo
       </div>
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>Neb</DialogTitle></DialogHeader>
+          <DialogHeader className="flex-row items-center justify-between space-y-0 pr-7">
+            <DialogTitle>Neb</DialogTitle>
+            <ProjectDeactivateButton onDeactivate={onDeactivate} onClose={() => setExpanded(false)} />
+          </DialogHeader>
           <div className="rounded-xl border border-border/50 px-4 py-3">
             <div className="text-xs text-muted-foreground">Rabid Pool · Estimated earnings today</div>
             <div className="mt-1 text-lg font-semibold tabular-nums">{amount}</div>

@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/apiClient";
 import { Button } from "@/components/ui/button";
 import { ChevronRight } from "lucide-react";
-import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
+import { ProjectDeactivateButton, ProjectLogoButton } from "@/components/YieldFarmingComponents";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-export default function BixberryCard({ tracker, logo, onLogoChange, todayUsd }) {
+export default function BixberryCard({ tracker, logo, onLogoChange, todayUsd, onDeactivate }) {
   const [expanded, setExpanded] = useState(false);
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
@@ -44,7 +44,10 @@ export default function BixberryCard({ tracker, logo, onLogoChange, todayUsd }) 
     </div>
     <Dialog open={expanded} onOpenChange={open => {setExpanded(open); if (!open) {setToken(""); setError("");}}}>
       <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>Bixberry</DialogTitle></DialogHeader>
+        <DialogHeader className="flex-row items-center justify-between space-y-0 pr-7">
+          <DialogTitle>Bixberry</DialogTitle>
+          <ProjectDeactivateButton onDeactivate={onDeactivate} onClose={() => setExpanded(false)} />
+        </DialogHeader>
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">Network sharing · Account balance</p>
           <div className="rounded-xl border border-border/50 bg-white/[0.02] px-4 py-3"><div className="text-[10px] uppercase tracking-wide text-muted-foreground">Current balance</div><div className="mt-1 text-lg font-semibold tabular-nums">{balance}</div></div>

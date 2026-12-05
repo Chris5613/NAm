@@ -1148,6 +1148,19 @@ return (
 );
 }
 
+export function ProjectDeactivateButton({ onDeactivate, onClose }) {
+  if (!onDeactivate) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => { onDeactivate(); onClose(); }}
+      className="shrink-0 rounded-md border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-white/10 hover:text-foreground"
+    >
+      Set inactive
+    </button>
+  );
+}
+
 function ProjectDetailsModal({ title, onClose, onDeactivate, projections, children }) {
   useEffect(() => {
     const handleEscape = (event) => {
@@ -1176,9 +1189,7 @@ function ProjectDetailsModal({ title, onClose, onDeactivate, projections, childr
             <p className="text-[11px] text-muted-foreground">Project details</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {onDeactivate && (
-              <button type="button" onClick={() => { onDeactivate(); onClose(); }} className="rounded-md border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-white/10 hover:text-foreground">Set inactive</button>
-            )}
+            <ProjectDeactivateButton onDeactivate={onDeactivate} onClose={onClose} />
           <button
             type="button"
             onClick={onClose}

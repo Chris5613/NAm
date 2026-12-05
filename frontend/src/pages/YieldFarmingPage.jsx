@@ -74,6 +74,10 @@ import {
 } from "@/components/YieldFarmingComponents";
 
 const RENTALS_JOURNAL_KEY = "financials_journal_v1";
+const PROGRAM_CARD_NAMES = {
+  acurast: "Acurast", bixberry: "Bixberry", kryptex: "Kryptex", neb: "Neb",
+  rentals: "Rentals", rollercoin: "RollerCoin", salad: "Salad", unetwork: "Unetwork",
+};
 const SALAD_TOP_UP_PREFIX = "journal:saladcloud-top-up:";
 const rentalExpenseMoney = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -1163,6 +1167,9 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     };
   }, []);
 
+  const todayKey = getTodayKey();
+  const { rabidNebAddress } = getPrivateAccountingProfile();
+  const mining = useRabidMining(rabidNebAddress, todayKey);
   // Rentals displays attributed earnings, so keep its card out of the balance feed.
   const visibleProgramCards = [
     ...sortedProgramCards.filter(item =>
@@ -1174,14 +1181,9 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       key: "rentals-project",
       amount: backendEarnings?.monthlySources?.Rentals ?? null,
     },
+    ...(rabidNebAddress ? [{type: "neb", key: "mining-project", amount: nebPaidUsd(mining)}] : []),
   ];
-  const todayKey = getTodayKey();
-  const { rabidNebAddress } = getPrivateAccountingProfile();
-  const mining = useRabidMining(rabidNebAddress, todayKey);
   const activeProgramCards = visibleProgramCards.filter(item => !inactiveProjectIds.includes(String(item.key)));
-  if (rabidNebAddress) {
-    activeProgramCards.push({ type: "neb", key: "mining-project", amount: nebPaidUsd(mining) });
-  }
   activeProgramCards.sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
   const inactiveProgramCards = visibleProgramCards.filter(item => inactiveProjectIds.includes(String(item.key)));
 
@@ -2021,7 +2023,7 @@ const summary =
                   {inactiveProgramCards.map(item => (
                     <div key={item.key} className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/30 px-3 py-2.5">
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{item.type === "project" ? item.project.platform : item.type === "rollercoin" ? "RollerCoin" : item.type === "unetwork" ? "Unetwork" : item.type === "kryptex" ? "Kryptex" : item.type === "bixberry" ? "Bixberry" : item.type === "rentals" ? "Rentals" : "Salad"}</div>
+                        <div className="truncate text-sm font-medium">{item.project?.platform ?? PROGRAM_CARD_NAMES[item.type]}</div>
                         <div className="text-xs tabular-nums text-muted-foreground">{formatCurrency(item.amount)}</div>
                       </div>
                       <button type="button" onClick={() => reactivateProject(item.key)} className="shrink-0 rounded-md border border-border/60 px-3 py-1.5 text-xs font-medium text-emerald-400 hover:bg-emerald-500/10">Reactivate</button>
@@ -2304,6 +2306,7 @@ const summary =
   {activeProgramCards.map(item => {
 if (item.type === "neb") return (
   <RabidMiningCard key={item.key}
+    onDeactivate={() => deactivateProject(item.key)}
     reading={mining}
     dailyUsd={hasServerToday ? backendEarnings.projectObservations?.neb?.todayUsd : null}
     paidUsd={item.amount}
@@ -2321,8 +2324,8 @@ if (item.type === "rentals") return (
     onLogoChange={value => setProjectLogo("rentals-project", value)}
   />
 );
-if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} />;
-if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} />;
+if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} onDeactivate={() => deactivateProject(item.key)} />;
+if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} onDeactivate={() => deactivateProject(item.key)} />;
 
 if (
   item.type ===
