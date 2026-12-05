@@ -23,10 +23,13 @@ def valid_account(raw):
         return False
     if raw in ALLOWED_ACCOUNTS:
         return True
-    # Registered equipment subaccounts use the exact prefix created by
-    # Financials. Reject arbitrary unknown accounts that could hide credits.
-    return (raw.startswith("equipment:") and 10 < len(raw) <= 160 and
-            all(ch.isalnum() or ch in ":-_." for ch in raw[10:]))
+    # Financials derives these subaccounts from stable Balance Sheet row IDs.
+    # The chart also retains posted balance subaccounts for historical reports.
+    for prefix in ("equipment:", "balance:asset:", "balance:liability:"):
+        if raw.startswith(prefix):
+            row_id = raw[len(prefix):]
+            return bool(row_id) and all(ch.isalnum() or ch in ":-_." for ch in row_id)
+    return False
 
 
 def money(raw):

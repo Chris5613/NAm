@@ -88,6 +88,28 @@ class JournalGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown journal account"):
             guard_journal_write([], [invalid], {})
 
+    def test_balance_sheet_subaccounts_can_be_posted(self):
+        for account in ("balance:asset:project:neb", "balance:liability:loan-1"):
+            entry = {
+                **self.entry, "description": "Rentals NEB payout", "lines": [
+                    {"account": account, "debit": 1.95, "credit": 0},
+                    {"account": "revenue", "debit": 0, "credit": 1.95},
+                ],
+            }
+            with self.subTest(account=account):
+                self.assertEqual(guard_journal_write([], [entry], {}), [entry])
+
+    def test_invalid_balance_sheet_subaccounts_are_rejected(self):
+        for account in ("balance:revenue:neb", "balance:asset:", "balance:asset:bad id"):
+            entry = {**self.entry, "lines": [
+                {**self.entry["lines"][0], "account": account},
+                *self.entry["lines"][1:],
+            ]}
+            with self.subTest(account=account), self.assertRaisesRegex(
+                ValueError, "Unknown journal account"
+            ):
+                guard_journal_write([], [entry], {})
+
     def test_browser_cannot_post_automatic_accrual_as_manual(self):
         with self.assertRaises(ValueError):
             guard_journal_write([], [{**self.entry, "automatic": True}], {})
