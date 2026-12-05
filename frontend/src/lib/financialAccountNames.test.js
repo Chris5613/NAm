@@ -1,6 +1,7 @@
+import { validateCompoundEntry } from "./compoundJournal";
 import {
   balanceAliasKey, balanceAccountId, balanceDisplayName, chartDisplayName,
-  cleanAccountLabels, equipmentEntryDisplayName, journalDisplayDescription, showBalanceSheetRow,
+  cleanAccountLabels, equipmentEntryDisplayName, journalDisplayDescription, ledgerAccountsForBalanceRows, showBalanceSheetRow,
 } from "./financialAccountNames";
 
 test("Kryptex renamed in balance sheet uses the same account label in ledger and trial", () => {
@@ -94,4 +95,32 @@ test("Lulo is hidden from current Balance Sheet even when its account is renamed
     expect(showBalanceSheetRow(row,current,"2026-12",labels)).toBe(true);
   }
   expect(showBalanceSheetRow(rows[3],current,current,labels)).toBe(true);
+});
+
+test("journal entries can post to renamed balance sheet assets and liabilities", () => {
+  const chart = [
+    { id: "cash", name: "Cash", type: "asset" },
+    { id: "expense", name: "Operating Expense", type: "expense" },
+  ];
+  const rows = [
+    { id: "ledger:cash", name: "Cash / Bank", category: "cash" },
+    { id: "project:neb", name: "NEB", category: "digital" },
+    { id: "device:gpu", name: "RTX 5080", category: "equipment" },
+    { id: "loan-1", name: "Equipment Loan", category: "liabilities" },
+  ];
+  const labels = { "row:project:neb": "NEB Wallet" };
+  const options = ledgerAccountsForBalanceRows(chart, rows, labels);
+  expect(options).toEqual([
+    { id: "cash", name: "Cash / Bank", type: "asset" },
+    chart[1],
+    { id: "balance:asset:project:neb", name: "NEB Wallet", type: "asset" },
+    { id: "equipment:device:gpu", name: "RTX 5080", type: "asset" },
+    { id: "balance:liability:loan-1", name: "Equipment Loan", type: "liability" },
+  ]);
+  const checked = validateCompoundEntry([
+    { account: options[2].id, debit: 12 },
+    { account: options[4].id, credit: 12 },
+  ], options.map(({ id }) => id));
+  expect(checked).toMatchObject({ debits: 12, credits: 12 });
+  expect(ledgerAccountsForBalanceRows(chart, [], labels, [checked])).toContainEqual(options[2]);
 });

@@ -1,3 +1,5 @@
+import { journalLines } from "./compoundJournal";
+
 // Display-only aliases for Financials. Never change accounting IDs, tracker
 // provider names, journal descriptions, or the source assets themselves.
 const norm = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -57,6 +59,36 @@ export function balanceDisplayName(row,labels={}) {
 }
 export function chartDisplayName(account,labels={}) {
   return labels["account:"+account.id] || account.name;
+}
+// Use the chart IDs for established accounts and stable row IDs for the
+// other Balance Sheet lines. A display rename must never change a posting ID.
+export function ledgerAccountsForBalanceRows(chart, rows, labels = {}, journal = []) {
+  const result = new Map(chart.map(account => [
+    account.id, { ...account, name: chartDisplayName(account, labels) },
+  ]));
+  for (const row of rows) {
+    if (!row?.id || !row.name) continue;
+    const type = row.category === "liabilities" ? "liability" : "asset";
+    const existing = balanceAccountId(row) ||
+      (row.id === "project:bixberry" ? "platform:bixberry" : null);
+    const id = row.category === "equipment" ? "equipment:" + row.id :
+      existing || `balance:${type}:${row.id}`;
+    result.set(id, { id, name: balanceDisplayName(row, labels), type: result.get(id)?.type || type });
+  }
+  // A posted account still needs to appear in the Trial Balance and remain
+  // editable after its source row disappears from the selected month.
+  for (const entry of journal) {
+    for (const { account } of journalLines(entry)) {
+      if (result.has(account)) continue;
+      const historical = /^balance:(asset|liability):(.+)$/.exec(account);
+      if (historical) {
+        const [, type, rowId] = historical;
+        const name = labels["row:" + rowId] || rowId.replace(/^project:/, "");
+        result.set(account, { id: account, name, type });
+      }
+    }
+  }
+  return [...result.values()];
 }
 // Locate a specific equipment item mentioned in an existing ledger entry.
 // This is for presentation only: chart accounts remain grouped, and a match

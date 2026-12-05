@@ -15,7 +15,7 @@ import { financialCacheKey, readFinancialCache, requestFinancialCache } from "@/
 
 
 import { visibleLedgerEntries } from "@/lib/financialAutoJournal";
-import { balanceAliasKey, balanceAccountId, balanceDisplayName, chartDisplayName, cleanAccountLabels, equipmentEntryDisplayName, journalDisplayDescription, showBalanceSheetRow } from "@/lib/financialAccountNames";
+import { balanceAliasKey, balanceAccountId, balanceDisplayName, chartDisplayName, cleanAccountLabels, equipmentEntryDisplayName, journalDisplayDescription, ledgerAccountsForBalanceRows, showBalanceSheetRow } from "@/lib/financialAccountNames";
 import { moneyRound, valueOrNull } from "@/lib/financialAccounting";
 import { hasFreeMiningPower } from "@/lib/powerOutOfPocket";
 import { isFinancialMonthProtected } from "@/lib/financialMonthWriteGuard";
@@ -213,17 +213,6 @@ export default function FinancialsPage() {
     month, currentMonth:getCurrentMonthKey(), records, live, hardwareDevices,
     phones:businessPhones, journal,
   });
-  const queryBaseRows = useMemo(
-    () => backendBalanceRows.rows || [], [backendBalanceRows.rows],
-  );
-  // Each existing fixed asset is selectable as its own ledger subaccount.
-  // Keep the generic equipment account for acquisitions not yet in the register.
-  const queryEquipmentAccounts = useMemo(() => queryBaseRows
-    .filter(row => row.category === "equipment" && row.id)
-    .map(row => ({ id:"equipment:"+row.id, name:balanceDisplayName(row,accountLabels), type:"asset" }))
-    .filter((row,index,array)=>array.findIndex(other=>other.id===row.id)===index),
-    [queryBaseRows,accountLabels]);
-  const queryAccounts = [...accounts, ...queryEquipmentAccounts];
   const recorded = records[month] || {};
   const syncedRevenue = closeSnapshot?.incomeMonth || incomeMonths.find(entry => entry.monthKey === month);
   const savedExpenses = valueOrNull(recorded.expenses);
@@ -252,6 +241,12 @@ export default function FinancialsPage() {
   const serverFinancialState = useBackendFinancialCore(
     month, queryEntries, queryEntries ? backendBalanceRows.rows || null : null,
     hardwareDevices, savedExpenses);
+  const reportingMonth = getCurrentMonthKey();
+  const chartRows = closeSnapshot?.rows || serverFinancialState.data?.statementRows || backendBalanceRows.rows;
+  const queryAccounts = useMemo(() => ledgerAccountsForBalanceRows(accounts,
+    (chartRows || []).filter(row => showBalanceSheetRow(row, month, reportingMonth, accountLabels)),
+    accountLabels, journal,
+  ), [chartRows, month, reportingMonth, accountLabels, journal]);
   // Trial Balance is an independent historical report. Do not block the
   // Balance Sheet, General Ledger, Income Statement or Cash Flow on it.
   const trialState = useBackendTrialBalance({
@@ -321,7 +316,6 @@ export default function FinancialsPage() {
   const rows = closeSnapshot?.rows || serverFinancial?.statementRows || [];
   // Only presentation rows are filtered. Financial totals still use 'rows'.
   // Closed/past reporting months retain their Lulo historical reference.
-  const reportingMonth = getCurrentMonthKey();
   const defaultBalanceSection = row => categories.find(category =>
     category.includes ? category.includes(row) : row.category === category.id)?.id;
   const sections = categories.map(category => ({
