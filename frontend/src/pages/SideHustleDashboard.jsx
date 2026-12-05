@@ -410,7 +410,7 @@ export default function SideHustleDashboard() {
         </div>
 
 
-        <div className="mt-3 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
+        <div className="mx-auto mt-3 grid w-full max-w-[78rem] gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
           {[...activeHardware].sort((a, b) => {
             const rank = device => {
               const result = backendHardwareRows.get(String(device.id));
