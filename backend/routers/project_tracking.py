@@ -1423,6 +1423,21 @@ async def evaluate_financial_current_ledger(
         row for row in history.get("months", [])
         if isinstance(row, dict) and row.get("monthKey") == payload.get("month")
     ), None)
+    # The open month's journal uses the same dated earnings as Passive Income.
+    # Preserve separately recorded stock dividends and all frozen month closes.
+    month = payload.get("month")
+    closes = source.get("financials_month_closes_v1") or {}
+    if month == now.strftime("%Y-%m") and not (closes.get(month) or {}).get("entries"):
+        dashboard = await earnings_dashboard(month, user, db, projects_only=True)
+        sources = dict(dashboard["monthlySources"])
+        stocks = ((source_month or {}).get("sources") or {}).get("Stocks", 0)
+        if stocks:
+            sources["Stocks"] = stocks
+        source_month = {
+            "monthKey": month,
+            "sources": sources,
+            "total": round(dashboard["monthTotalUsd"] + stocks, 8),
+        }
     projection = {
         **payload,
         "currentMonth": now.strftime("%Y-%m"),
