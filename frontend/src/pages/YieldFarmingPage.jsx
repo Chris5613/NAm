@@ -1476,7 +1476,15 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // financial values displayed on this page come from the backend ledger.
   useServerDailyIncome(todayKey, dailySourceTotals, mergeHighWaterSources);
   const datedMonth = buildDatedMonthDisplay(backendEarnings, todayKey);
-  const monthlyChartData = datedMonth.days;
+  // Presentation-only exclusion requested for December 4, 2026.
+  // Keep the canonical ledger, period totals and project accounting intact.
+  const hideDec4Rentals = day => {
+    if (day.key !== "2026-12-04" || !Number.isFinite(day.value)) return day;
+    const sources = { ...(day.sources || {}) };
+    delete sources.Rentals;
+    return { ...day, sources, value: Math.max(0, day.value - 12.31) };
+  };
+  const monthlyChartData = datedMonth.days.map(hideDec4Rentals);
   const monthlyPointCount = monthlyChartData.filter(day => !day.future && Number.isFinite(day.value)).length;
   const monthlyEarningsLabel = datedMonth.month ? formatCurrency(datedMonth.month.total) : "—";
   const chartProjectIncome = datedMonth.month ? [
@@ -1500,7 +1508,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       [{name:"Honeygain", amount:honeygainTodayUsd, precision:2}]),
   ].sort((a,b) => b.amount - a.amount);
   const chartSourceTotalsForDay = key => {
-    const days = earningsChartRange === "monthly" ? monthlyChartData : backendEarnings?.days;
+    const days = earningsChartRange === "monthly" ? monthlyChartData : backendEarnings?.days?.map(hideDec4Rentals);
     return days?.find(row => row.key === key)?.sources || {};
   };
   const selectedBreakdown = buildSelectedEarningsBreakdown({
@@ -1516,7 +1524,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const dailyEarningsObservations =
     useDailyEarningsObservations(todayEarnings, earningsClock, todayKey);
 
-  const weekDays = backendEarnings?.weekDays || [];
+  const weekDays = (backendEarnings?.weekDays || []).map(hideDec4Rentals);
   const weekEarnings = backendEarnings?.weeklyTotalUsd ?? null;
   const observedWeekMaximum = Math.max(1, ...weekDays.map(day => Number(day.value) || 0));
   const timeParts = new Intl.DateTimeFormat("en-US", {
