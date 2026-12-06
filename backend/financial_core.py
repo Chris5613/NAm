@@ -512,7 +512,7 @@ def evaluate_statement(data):
         "statementTotals": balance_sheet_totals(statement_rows),
         # Current Balance Sheet totals must cover exactly the accounts shown,
         # regardless of user-defined drag-and-drop section placement. The
-        # current UI hides withdrawn holdings and retired assets;
+        # current UI intentionally hides withdrawn Lulo and retired assets;
         # leaving invisible rows in totals can make the visible NET WORTH
         # inexplicably blank. Never substitute zero for a visible unknown.
         "displayTotals": balance_sheet_totals(
