@@ -306,6 +306,10 @@ class BackendAccountingMigrationTests(unittest.TestCase):
         self.assertEqual(result["statementTotals"]["netEnd"], 10)
         self.assertEqual(result["displayTotals"]["netEnd"], 10.44)
         self.assertEqual(evaluate_statement(data)["displayTotals"]["netEnd"], 10)
+        archived = evaluate_statement({
+            **data, "displayRows": [rows[0], {**rows[1], "end": 1}],
+        })
+        self.assertEqual(archived["displayTotals"]["netEnd"], 11.44)
 
     def test_backend_archived_display_totals_stay_separate_from_current_ledger(self):
         result = evaluate_statement({
