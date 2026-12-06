@@ -314,8 +314,7 @@ export default function FinancialsPage() {
   // A bank payment really reduces Cash / Bank. If no opening bank balance
   // was provided, display its journal movement without fabricating an ending.
   const rows = closeSnapshot?.rows || serverFinancial?.statementRows || [];
-  // Only presentation rows are filtered. Financial totals still use 'rows'.
-  // Closed/past reporting months retain their Lulo historical reference.
+  const hideNebHolding = month === reportingMonth && !closeSnapshot;
   const defaultBalanceSection = row => categories.find(category =>
     category.includes ? category.includes(row) : row.category === category.id)?.id;
   const sections = categories.map(category => ({
@@ -323,6 +322,7 @@ export default function FinancialsPage() {
     // A user-chosen section and row order changes only the visible statement layout.
     // Unplaced accounts retain their existing alphabetical order.
     rows: rows.filter(row => !row.retired &&
+      !(hideNebHolding && row.id === "project:neb") &&
       showBalanceSheetRow(row, month, reportingMonth, accountLabels) &&
       (balanceLayout?.[row.id]?.section || defaultBalanceSection(row)) === category.id)
       .sort((a,b) => {

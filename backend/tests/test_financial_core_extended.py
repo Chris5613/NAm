@@ -286,6 +286,27 @@ class BackendAccountingMigrationTests(unittest.TestCase):
         self.assertEqual(data["debtStart"], 10)
         self.assertEqual(data["debtEnd"], 12)
 
+    def test_neb_holding_is_excluded_from_current_display_totals_only(self):
+        rows = [
+            {"id": "ledger:cash", "name": "Cash", "category": "cash",
+             "start": 10, "end": 10.44},
+            {"id": "project:neb", "name": "Neural Engine Byte (NEB)", "category": "crypto",
+             "start": 0, "end": 0},
+        ]
+        data = {
+            "month": "2026-12", "rows": rows, "entries": [{
+                "date": "2026-12-05", "description": "NEB sale", "lines": [
+                    {"account": "cash", "debit": 0.44, "credit": 0},
+                    {"account": "balance:asset:project:neb", "debit": 0, "credit": 0.44},
+                ],
+            }],
+        }
+        result = evaluate_statement({**data, "hideNebHolding": True})
+        self.assertEqual(result["statementRows"][1]["end"], -0.44)
+        self.assertEqual(result["statementTotals"]["netEnd"], 10)
+        self.assertEqual(result["displayTotals"]["netEnd"], 10.44)
+        self.assertEqual(evaluate_statement(data)["displayTotals"]["netEnd"], 10)
+
     def test_backend_archived_display_totals_stay_separate_from_current_ledger(self):
         result = evaluate_statement({
             "month": "2026-11", "entries": [], "rows": [],

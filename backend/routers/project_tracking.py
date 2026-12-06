@@ -1482,8 +1482,10 @@ async def evaluate_financial_core(
     # visibility. User-customized section order is not an accounting input.
     pacific_month = datetime.now(timezone.utc).astimezone(
         ZoneInfo("America/Los_Angeles")).strftime("%Y-%m")
-    owned["hideWithdrawnLulo"] = month == pacific_month and not (
+    is_open_current_month = month == pacific_month and not (
         isinstance(close, dict) and isinstance(close.get("rows"), list))
+    owned["hideWithdrawnLulo"] = is_open_current_month
+    owned["hideNebHolding"] = is_open_current_month
     try:
         return evaluate_statement(owned)
     except (ValueError, TypeError) as exc:
