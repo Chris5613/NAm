@@ -1429,14 +1429,35 @@ async def evaluate_financial_current_ledger(
     closes = source.get("financials_month_closes_v1") or {}
     if month == now.strftime("%Y-%m") and not (closes.get(month) or {}).get("entries"):
         dashboard = await earnings_dashboard(month, user, db, projects_only=True)
-        sources = dict(dashboard["monthlySources"])
+        # Mirror buildDatedMonthDisplay: observed Honeygain daily growth,
+        # never the accumulated wallet balance or a duplicate legacy receipt.
+        from math import isfinite
+        sources = {name: amount for name, amount in dashboard["monthlySources"].items()
+                   if name not in ("Stocks", "Honeygain")}
+        observation = dashboard.get("projectObservations", {}).get("honeygain") or {}
+        daily_history = observation.get("dailyHistory") or {}
+        honeygain = 0.0
+        for row in dashboard["days"]:
+            if row.get("future") or row["key"] > now.strftime("%Y-%m-%d"):
+                continue
+            entry = daily_history.get(row["key"])
+            if not isinstance(entry, dict):
+                continue
+            try:
+                first, last = float(entry["firstCredits"]), float(entry["lastCredits"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if isfinite(first) and isfinite(last) and first >= 0 and last >= 0:
+                honeygain += max(0.0, (last - first) / 1000)
+        if honeygain:
+            sources["Honeygain"] = honeygain
         stocks = ((source_month or {}).get("sources") or {}).get("Stocks", 0)
         if stocks:
             sources["Stocks"] = stocks
         source_month = {
             "monthKey": month,
             "sources": sources,
-            "total": round(dashboard["monthTotalUsd"] + stocks, 8),
+            "total": round(sum(sources.values()), 8),
         }
     projection = {
         **payload,
