@@ -102,9 +102,9 @@ def split_revenue(entries):
             source = str(entry.get("description") or "").lower()
         category = ("yield" if re.search(r"lulo|loopscale|yield|lending|interest", source)
                     else "mining" if re.search(
-                        r"kryptex|roller\s*coin|salad|unetwork|unity\s*network|mining", source)
+                        r"kryptex|roller\s*coin|salad|rentals|\bneb\b|acurast|mining", source)
                     else "unclassified")
-        if re.search(r"bixberry|network sharing", source):
+        if re.search(r"bixberry|honeygain|unetwork|unity\s*network|network sharing", source):
             category = "networkSharing"
         result[category] = cents(result.get(category, 0.0) + revenue)
     return result
@@ -537,7 +537,7 @@ def evaluate_statement(data):
 
 
 SOURCE_KEYS = ("lulo", "loopscale", "stocks", "kryptex", "rollercoin",
-               "salad", "unetwork", "bixberry")
+               "salad", "unetwork", "bixberry", "rentals", "neb", "honeygain", "acurast")
 
 
 def source_key(raw):
@@ -546,7 +546,7 @@ def source_key(raw):
         return "rollercoin"
     if re.search(r"unity\s*network|unitynetwork|unetwork", value):
         return "unetwork"
-    for key in ("kryptex", "loopscale", "lulo", "salad", "bixberry"):
+    for key in ("kryptex", "loopscale", "lulo", "salad", "bixberry", "rentals", "neb", "honeygain", "acurast"):
         if re.search(r"\b" + key + r"\b", value):
             return key
     if re.search(r"stocks|dividend|\bvoo\b|\bvti\b", value):
