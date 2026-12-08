@@ -589,8 +589,14 @@ def auto_income_journal(month, income_month, manual_journal,
         sources[key]["amount"] = cents(sources[key]["amount"] + amount)
     total_sources = cents(sum(s["amount"] for s in sources.values()))
     residual = cents(synced - total_sources)
+    # Compare the unrounded provider sum before treating independently
+    # rounded journal lines as missing income. Keep genuine gaps flagged.
+    raw_sources = income_month.get("sources") or {}
+    raw_total = sum(max(0, number(raw)) for label, raw in raw_sources.items()
+                    if source_key(label))
+    rounding_only = cents(raw_total) == synced
     if synced > total_sources and not (
-        len(sources) >= 2 and residual <= .01
+        rounding_only or (len(sources) >= 2 and residual <= .01)
     ):
         sources["unallocated-income"] = {
             "key": "unallocated-income", "label": "Unallocated tracked income",
