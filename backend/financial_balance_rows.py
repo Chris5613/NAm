@@ -361,6 +361,7 @@ def with_journal_equipment(base_rows, journal, month, locked=False, *, as_of=Non
             not entry.get("automatic") and
             activity([entry], account) < -.005
         ], key=lambda e: str(e.get("date")))
+        prior_credits = 0.0
         for disposal in disposals:
             disposal_month = str(disposal["date"])[:7]
             if row.get("acquisitionMonth") and disposal_month < row["acquisitionMonth"]:
@@ -374,7 +375,17 @@ def with_journal_equipment(base_rows, journal, month, locked=False, *, as_of=Non
             if not scheduled or scheduled.get("end") is None:
                 continue
             credited = cents(-activity([disposal], account))
-            if credited + .01 < number(scheduled["end"]):
+            # Specific asset credits can be partial cost corrections, not
+            # just full disposals. Carry prior corrections forward while
+            # keeping the original acquisition and closed periods intact.
+            adjusted_book = max(0, number(scheduled["end"]) -
+                                (prior_credits if disposal_month != month else 0))
+            if credited + .01 < adjusted_book:
+                if row.get("end") is not None:
+                    row["end"] = cents(max(0, number(row["end"]) - credited))
+                if disposal_month < month and row.get("start") is not None:
+                    row["start"] = cents(max(0, number(row["start"]) - credited))
+                prior_credits += credited
                 continue
             if disposal_month < month:
                 row["start"] = 0
