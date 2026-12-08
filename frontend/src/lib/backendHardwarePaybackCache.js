@@ -1,11 +1,16 @@
 /** Account-scoped short-lived preview of backend-owned device recovery. */
-/** Show backend forecast duration as months without changing forecast math. */
+/** Show backend forecast in days under one month, otherwise months. */
 export function formatEstimatedPaybackMonths(daysRemaining, remainingUsd) {
   if (typeof remainingUsd === "number" && Number.isFinite(remainingUsd) &&
       remainingUsd <= 0) return "Recovered";
   if (typeof daysRemaining !== "number" || !Number.isFinite(daysRemaining) ||
       daysRemaining < 0) return "—";
-  const months = Math.round(daysRemaining / (365.2425 / 12) * 10) / 10;
+  const daysPerMonth = 365.2425 / 12;
+  if (daysRemaining < daysPerMonth) {
+    const days = Math.ceil(daysRemaining);
+    return `${days} ${days === 1 ? "day" : "days"} left`;
+  }
+  const months = Math.round(daysRemaining / daysPerMonth * 10) / 10;
   return `${months.toFixed(1)} months`;
 }
 
