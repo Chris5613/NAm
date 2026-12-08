@@ -902,7 +902,7 @@ export default function FinancialsPage() {
           ]});
           setError(""); setModal(true);
         }} className="inline-flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm font-semibold text-amber-300 disabled:opacity-40"><Plus size={16}/> Add expense</button>
-        <button disabled={Boolean(closeSnapshot)} onClick={() => { setEditingEntryId(null); setDraft({ ...emptyDraft(), date: month+"-01" }); setError(""); setModal(true); }}
+        <button disabled={Boolean(closeSnapshot)} onClick={() => { setEditingEntryId(null); setDraft(emptyDraft()); setError(""); setModal(true); }}
           className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-300 disabled:opacity-40"><Plus size={16}/> Add entry</button>
       </div></div>
       {closeSnapshot && <div className="flex flex-wrap items-center gap-3 text-xs text-amber-300">
