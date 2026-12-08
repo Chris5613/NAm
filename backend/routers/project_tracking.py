@@ -1291,6 +1291,8 @@ async def hardware_payback_lifetime(
              for row in daily_rows if isinstance(row.value, dict)}
     trackers = {name: setting(db, user.id, key) or {}
                 for name, key in DASHBOARD_TRACKERS.items()}
+    # Device recovery uses Honeygain's dated observations, not its wallet balance.
+    trackers["Honeygain"] = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
     # The *same* server-owned five-minute-active machine aggregate used by
     # Mining Power is the live Kryptex projection. No stale browser estimate,
     # account balance, BTC price change, or daily observation is booked here.
