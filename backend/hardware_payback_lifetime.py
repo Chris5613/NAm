@@ -38,6 +38,19 @@ def decimal_or_none(value):
     return n if n.is_finite() and n >= 0 else None
 
 
+def observed_honeygain_day(tracker, day):
+    """Match Passive Income: positive first-to-last daily credit growth only."""
+    history = tracker.get("dailyHistory") if isinstance(tracker, dict) else None
+    row = history.get(day) if isinstance(history, dict) else None
+    if not isinstance(row, dict):
+        return None
+    first = decimal_or_none(row.get("firstCredits"))
+    last = decimal_or_none(row.get("lastCredits"))
+    if first is None or last is None:
+        return None
+    return max(Decimal("0"), last-first) / Decimal("1000")
+
+
 def numeric(value):
     return float(value.quantize(EIGHT, rounding=ROUND_HALF_UP))
 
@@ -187,6 +200,17 @@ def build_lifetime_hardware_payback(devices, records, trackers, today_key,
                     "provenance": values["provenance"].get(name),
                     "trusted": values["provenance"].get(name) in TRUSTED_DATED,
                 }
+            # Replace legacy Honeygain receipts with observed daily growth.
+            # Never credit the cumulative wallet or missing observation days.
+            if "Honeygain" in trackers:
+                sources.pop("honeygain", None)
+                conflicts.discard("honeygain")
+                amount = observed_honeygain_day(trackers["Honeygain"], day)
+                if amount is not None:
+                    sources["honeygain"] = {
+                        "usd": amount, "provenance": "observed-honeygain-credit-delta",
+                        "trusted": False,
+                    }
             for provider in conflicts:
                 sources[provider]["trusted"] = False
                 sources[provider]["provenance"] = "conflicting-provider-aliases"
