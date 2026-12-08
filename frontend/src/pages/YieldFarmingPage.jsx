@@ -1487,10 +1487,37 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const monthlyChartData = datedMonth.days.map(hideDec4Rentals);
   const monthlyPointCount = monthlyChartData.filter(day => !day.future && Number.isFinite(day.value)).length;
   const monthlyEarningsLabel = datedMonth.month ? formatCurrency(datedMonth.month.total) : "—";
+  // Completed months may lack Honeygain in the booked provider history.
+  // Use observed daily growth as a display-only floor, never add it on top
+  // of an existing monthly total that may already include those same days.
+  const observedHoneygainMonths = {};
+  for (const key of Object.keys(backendEarnings?.projectObservations?.honeygain?.dailyHistory || {})) {
+    if (key > todayKey || key.slice(0, 7) >= todayKey.slice(0, 7)) continue;
+    const amount = honeygainObservedDailyUsd(backendEarnings, key);
+    if (amount == null) continue;
+    const monthKey = key.slice(0, 7);
+    observedHoneygainMonths[monthKey] = (observedHoneygainMonths[monthKey] || 0) + amount;
+  }
+  const historicalChartIncome = projectIncome.map(month => {
+    const observed = observedHoneygainMonths[month.monthKey];
+    if (observed == null) return month;
+    delete observedHoneygainMonths[month.monthKey];
+    const rows = month.platforms || [];
+    const isHoneygain = row => String(row.platform).trim().toLowerCase() === "honeygain";
+    const booked = rows.filter(isHoneygain).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+    if (observed <= booked) return month;
+    const platforms = [...rows.filter(row => !isHoneygain(row)), { platform: "Honeygain", amount: observed }];
+    return { ...month, platforms, total: platforms.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) };
+  });
+  for (const [monthKey, amount] of Object.entries(observedHoneygainMonths)) {
+    if (amount > 0) historicalChartIncome.push({
+      monthKey, platforms: [{ platform: "Honeygain", amount }], total: amount,
+    });
+  }
   const chartProjectIncome = datedMonth.month ? [
-    ...projectIncome.filter(month => month.monthKey !== datedMonth.month.monthKey),
+    ...historicalChartIncome.filter(month => month.monthKey !== datedMonth.month.monthKey),
     datedMonth.month,
-  ] : projectIncome;
+  ] : historicalChartIncome;
   const todayBreakdown = Object.entries({ Kryptex: null, ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
       (name === "Kryptex" || Number(amount) !== 0))
