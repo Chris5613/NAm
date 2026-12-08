@@ -59,9 +59,12 @@ export function buildAutoIncomeJournal(month, incomeMonth, manualJournal = [], c
   const reportedSources = cents([...sources.values()].reduce((sum, source) => sum + source.amount, 0));
   // Sources and the headline total can round separately. A one-cent
   // residual across multiple named sources is not actionable missing income.
-  const roundingResidual = sources.size >= 2 &&
-    syncedTotal > reportedSources &&
-    cents(syncedTotal - reportedSources) <= 0.01;
+  const rawTotal = Object.entries(incomeMonth.sources || {})
+    .reduce((sum, [name, raw]) => sum + (keyFor(name) && Number.isFinite(Number(raw))
+      ? Math.max(0, Number(raw)) : 0), 0);
+  const roundingResidual = cents(rawTotal) === syncedTotal ||
+    (sources.size >= 2 && syncedTotal > reportedSources &&
+      cents(syncedTotal - reportedSources) <= 0.01);
   if (syncedTotal > reportedSources && !roundingResidual) {
     sources.set("unallocated-income", {
       key: "unallocated-income", label: "Unallocated tracked income",
