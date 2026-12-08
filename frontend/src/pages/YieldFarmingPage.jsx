@@ -1507,8 +1507,31 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     ...(honeygainTodayUsd == null ? [] :
       [{name:"Honeygain", amount:honeygainTodayUsd, precision:2}]),
   ].sort((a,b) => b.amount - a.amount);
+  // Weekly display uses the same project-only sources and observed Honeygain
+  // growth as Daily Earnings and the dated monthly display. Replace rather
+  // than add any ledger Honeygain amount to avoid double counting.
+  const weeklyDisplayDays = (backendEarnings?.weekDays || []).map(day => {
+    if (day.future || day.key > todayKey) return day;
+    const raw = day.key === todayKey && hasServerToday
+      ? displayDailySourceTotals : (day.sources || {});
+    const sources = Object.fromEntries(Object.entries(raw)
+      .filter(([name, amount]) => name !== "Stocks" && name !== "Honeygain" &&
+        amount != null && Number.isFinite(Number(amount)))
+      .map(([name, amount]) => [name, Number(amount)]));
+    const honeygain = honeygainObservedDailyUsd(backendEarnings, day.key);
+    if (honeygain != null) sources.Honeygain = honeygain;
+    const values = Object.values(sources);
+    return { ...day, sources,
+      value: values.length ? values.reduce((sum, amount) => sum + amount, 0) : null };
+  });
+  const weekDays = weeklyDisplayDays.map(hideDec4Rentals);
+  const weekEarnings = weeklyDisplayDays.some(day => !day.future && Number.isFinite(day.value))
+    ? weeklyDisplayDays.reduce((sum, day) => sum +
+        (!day.future && day.key <= todayKey && Number.isFinite(day.value) ? day.value : 0), 0)
+    : null;
   const chartSourceTotalsForDay = key => {
-    const days = earningsChartRange === "monthly" ? monthlyChartData : backendEarnings?.days?.map(hideDec4Rentals);
+    const days = earningsChartRange === "monthly" ? monthlyChartData
+      : earningsChartRange === "weekly" ? weekDays : backendEarnings?.days?.map(hideDec4Rentals);
     return days?.find(row => row.key === key)?.sources || {};
   };
   const selectedBreakdown = buildSelectedEarningsBreakdown({
@@ -1524,8 +1547,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const dailyEarningsObservations =
     useDailyEarningsObservations(todayEarnings, earningsClock, todayKey);
 
-  const weekDays = (backendEarnings?.weekDays || []).map(hideDec4Rentals);
-  const weekEarnings = backendEarnings?.weeklyTotalUsd ?? null;
   const observedWeekMaximum = Math.max(1, ...weekDays.map(day => Number(day.value) || 0));
   const timeParts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Los_Angeles", hour: "2-digit", minute: "2-digit",
