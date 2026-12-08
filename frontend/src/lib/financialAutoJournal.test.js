@@ -83,6 +83,14 @@ test("does not flag a one-cent aggregate rounding difference across named source
   expect(result.generatedRevenueTotal).toBe(10);
 });
 
+test("does not flag a two-cent difference proven by unrounded provider amounts", () => {
+  const result = buildAutoIncomeJournal(month, {
+    total: 20.016, sources: {Kryptex: 5.004, RollerCoin: 5.004, Lulo: 5.004, Loopscale: 5.004},
+  }, [], month, "2026-11-12");
+  expect(result.pendingReviewTotal).toBe(0);
+  expect(result.generatedRevenueTotal).toBe(20);
+});
+
 test("still flags material unallocated income", () => {
   const result=buildAutoIncomeJournal(month,
     {total:10.02,sources:{Kryptex:5,RollerCoin:5}},[],month,"2026-11-12");
