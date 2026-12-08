@@ -53,6 +53,33 @@ class HardwarePaybackLifetimeTests(unittest.TestCase):
         self.assertTrue(result["mathReconciles"])
         self.assertEqual((devices,history,trackers),original)
 
+    def test_honeygain_daily_growth_is_counted_once_and_not_wallet_balance(self):
+        devices = [{"id": "laptop", "cost": 20, "startMonth": "2026-11",
+                    "earningsStartDay": "2026-11-28",
+                    "sources": ["Honeygain", "Bixberry"]}]
+        history = {"2026-11-29": {"sources": {"Honeygain": 100}}}
+        trackers = {
+            "Honeygain": {"dailyHistory": {
+                "2026-11-27": {"firstCredits": 0, "lastCredits": 50000},
+                "2026-11-29": {"firstCredits": 1000, "lastCredits": 7000},
+                "2026-11-30": {"firstCredits": 7000, "lastCredits": 5000},
+                "2026-12-01": {"firstCredits": 5000, "lastCredits": 13000},
+                "2026-12-02": {"firstCredits": -1, "lastCredits": 8000},
+            }, "latest": {"balanceUsd": 200}},
+            "Bixberry": {"daily": {"2026-11-29": 7, "2026-12-01": 1}},
+        }
+        before = copy.deepcopy((devices, history, trackers))
+        result = build_lifetime_hardware_payback(
+            devices, history, trackers, "2026-12-02")
+        row = result["devices"][0]
+        self.assertEqual(row["observedCreditUsd"], 22)
+        self.assertEqual(row["observedProgressPct"], 100)
+        self.assertEqual(row["observedRemainingUsd"], 0)
+        self.assertFalse(row["complete"])
+        self.assertEqual(row["missingSourceDayCount"], 5)
+        self.assertEqual(row["verifiedRewardSubtotalUsd"], 0)
+        self.assertEqual((devices, history, trackers), before)
+
     def test_missing_day_is_not_implicit_zero_or_certified(self):
         devices,history,trackers=input_rows()
         devices=[devices[0]]
