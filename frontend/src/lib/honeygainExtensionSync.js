@@ -16,7 +16,7 @@ async function onReading(event) {
   if (data?.source !== "nam-honeygain-extension" || data?.type !== "HONEYGAIN_READING") return;
   const reading = data.reading;
   if (!reading || !Number.isFinite(reading.jumpTaskBalanceCredits) || reading.jumpTaskBalanceCredits < 0 ||
-      !["jumptask-balance", "transferred-to-jumptask"].includes(reading.evidenceLabel)) return;
+      !["jumptask-balance", "transferred-to-jumptask", "honeygain-balance", "current-balance"].includes(reading.evidenceLabel)) return;
   const sig = signature(reading);
   if (inFlight || latestAccepted === sig) {
     if (latestAccepted === sig) acknowledge(sig);
