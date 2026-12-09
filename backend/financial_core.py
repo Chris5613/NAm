@@ -225,9 +225,10 @@ def calculate_net_worth(assets, business, crypto_total=0):
     business_value = maybe_number(b.get("netValue"))
     complete = (not b.get("incomplete") and not b.get("liabilitiesIncomplete")
                 and business_value is not None and number(b.get("count")) > 0)
-    overlap = (min(max(0, number(b.get("bankCashValue"))),
-                   max(0, breakdown["cash"])) if complete else 0.)
-    breakdown["crypto"] = (cents(business_value - overlap) if complete
+    # Business cash may be held separately (PayPal, USDC, etc.).
+    # Never deduct an assumed overlap from personal cash.
+    overlap = 0.
+    breakdown["crypto"] = (cents(business_value) if complete
                            else number(crypto_total))
     total = sum(breakdown[k] for k in ("stocks", "crypto", "cash", "other")) - breakdown["debts"]
     return {"total_net_worth": total, "breakdown": breakdown,
