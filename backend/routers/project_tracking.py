@@ -1128,7 +1128,8 @@ async def earnings_dashboard(
     # Keep original provider timestamps; a page refresh is not a new reading.
     bixberry_observation = setting(db, user.id, BIXBERRY_KEY) or {}
     honeygain_saved = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
-    honeygain_latest = honeygain_saved.get("latest") if isinstance(honeygain_saved, dict) else None
+    from .honeygain import combined_wallet_observation
+    honeygain_observation = combined_wallet_observation(honeygain_saved, setting(db, user.id, "honeygain_regular_balance_v1") or {})
     rabid_today = setting(db, user.id, RABID_EARNINGS_PREFIX + today.isoformat()) or {}
     neb_today = rabid_today.get("NEB_PAID") or rabid_today.get("NEB") or {}
     dashboard["projectObservations"] = {
@@ -1138,13 +1139,7 @@ async def earnings_dashboard(
             "currentBalance": bixberry_observation.get("currentBalance"),
             "lastSyncedAt": bixberry_observation.get("lastSyncedAt"),
         } if isinstance(bixberry_observation, dict) else None,
-        "honeygain": {
-            "latest": honeygain_latest,
-            "balanceUsd": honeygain_latest.get("balanceUsd"),
-            "dailyHistory": honeygain_saved.get("dailyHistory", {}),
-            "sourceOfCalculation": "backend-jumptask-observed-balance",
-            "bookedFinancialIncome": False,
-        } if isinstance(honeygain_latest, dict) else None,
+        "honeygain": honeygain_observation,
     }
     monthly_snapshots = setting(db, user.id, "yield_monthly_snapshots_v1")
     if isinstance(monthly_snapshots, dict):
