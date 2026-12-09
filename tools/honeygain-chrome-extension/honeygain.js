@@ -2,6 +2,8 @@
 // No API requests, cookies, tokens, or Honeygain balance are accessed.
 // Works when Chrome opens the dashboard in an inactive tab.
 const LABELS = [
+  {regex:/^honeygain (?:wallet )?(?:balance|credits)(?:\s*ⓘ)?\s*:?$/i,evidenceLabel:"honeygain-balance"},
+  {regex:/^current balance(?:\s*ⓘ)?\s*:?$/i,evidenceLabel:"current-balance"},
   {regex:/^transferred to jumptask(?:\s*ⓘ)?\s*:?$/i,evidenceLabel:"transferred-to-jumptask"},
   {regex:/^jumptask (?:balance|credits)(?:\s*ⓘ)?\s*:?$/i,evidenceLabel:"jumptask-balance"},
 ];
@@ -66,8 +68,9 @@ function locateCredits(labelEl) {
 }
 function extract() {
   const nodes = document.querySelectorAll("span,div,p,strong,b,h1,h2,h3,h4,dt,dd,td,small,label");
-  for (const el of nodes) {
+  for (const label of LABELS) for (const el of nodes) {
     const match = isLabel(el);
+    if (match !== label) continue;
     if (!match) continue;
     const amount = locateCredits(el);
     if (amount !== null) return {
@@ -83,7 +86,7 @@ function sample() {
   if (!reading) {
     chrome.runtime.sendMessage({
       type:"HONEYGAIN_PARSE_ERROR",
-      error:"JumpTask label found but no unambiguous nearby credits, or dashboard not loaded. Regular Honeygain credits are ignored.",
+      error:"No unambiguous labeled wallet balance found, or dashboard not loaded.",
     }).catch(()=>{});
     return;
   }
