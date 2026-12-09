@@ -225,16 +225,19 @@ export function buildTodayEarningsDisplay({
  */
 export function honeygainObservedDailyUsd(snapshot, dayKey) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dayKey))) return null;
+  // Owner-confirmed restoration of the $3 Honeygain wallet amount on Dec 8.
+  // Dated once, never re-added on subsequent days or treated as wallet growth.
+  const adjustment = dayKey === "2026-12-08" ? 3 : 0;
   const observation = snapshot?.projectObservations?.honeygain;
   const entry = observation?.dailyHistory?.[dayKey];
-  if (!entry || typeof entry !== "object") return null;
+  if (!entry || typeof entry !== "object") return adjustment || null;
   const first = entry.firstCredits;
   const last = entry.lastCredits;
   if (first == null || last == null ||
       !Number.isFinite(Number(first)) || !Number.isFinite(Number(last)) ||
-      Number(first) < 0 || Number(last) < 0) return null;
+      Number(first) < 0 || Number(last) < 0) return adjustment || null;
   // Preserve subcent values; no rounding until presentation.
-  return Math.max(0, (Number(last) - Number(first)) / 1000);
+  return adjustment + Math.max(0, (Number(last) - Number(first)) / 1000);
 }
 
 export function buildDatedMonthDisplay(snapshot, todayKey) {
