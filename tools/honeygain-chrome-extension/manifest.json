@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "NAm Honeygain Dashboard Tracker",
-  "version": "1.3.0",
-  "description": "Read only JumpTask transferred credits from Honeygain dashboard, automatically every five minutes.",
+  "version": "1.4.0",
+  "description": "Read Honeygain or JumpTask wallet credits from Honeygain dashboard, automatically every five minutes.",
   "permissions": [
     "tabs",
     "storage",
