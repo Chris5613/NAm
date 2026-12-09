@@ -39,7 +39,7 @@ async function poll() {
     if (honeygainManagedTab === tab.id) {
       honeygainManagedTab = null;
       await closeOwned(tab.id);
-      chrome.storage.local.set({lastHoneygainError:"Honeygain dashboard did not expose a labeled JumpTask balance before the tab timeout."});
+      chrome.storage.local.set({lastHoneygainError:"Honeygain dashboard did not expose a labeled wallet balance before the tab timeout."});
     }
   }, MAX_HG_OPEN_MS);
 }
@@ -79,7 +79,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (!hgOrigin(sender.tab?.url)) return;
     const reading = message.reading;
     if (!reading || !Number.isFinite(reading.jumpTaskBalanceCredits) || reading.jumpTaskBalanceCredits < 0 ||
-        !["jumptask-balance","transferred-to-jumptask"].includes(reading.evidenceLabel)) return;
+        !["jumptask-balance","transferred-to-jumptask","honeygain-balance","current-balance"].includes(reading.evidenceLabel)) return;
     // An extension-managed tab can be closed once parsed; user tabs remain.
     if (sender.tab?.id === honeygainManagedTab) {
       const id = honeygainManagedTab;
