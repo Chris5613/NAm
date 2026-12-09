@@ -33,13 +33,27 @@ class PowerCostTests(unittest.TestCase):
         self.assertAlmostEqual(source["deviceCosts"]["pc"]["nominalUsd"],6.76)
         self.assertEqual(source["deviceCosts"]["pc"]["outOfPocketUsd"],0)
 
-    def test_before_dec_10_basic_even_if_month_starts_in_dec(self):
-        self.assertEqual(rate_for_now(now("2026-12-08"),read_rates({})),"basic")
+    def test_december_uses_time_of_day_immediately(self):
+        self.assertEqual(rate_for_now(now("2026-12-08"),read_rates({})),"peak")
 
     def test_dec_10_peak_weekday_then_offpeak_weekend(self):
         rates=read_rates({})
         self.assertEqual(rate_for_now(now("2026-12-10",18),rates),"peak")
         self.assertEqual(rate_for_now(now("2026-12-12",18),rates),"offPeak")
+
+    def test_legacy_daily_energy_repriced_without_double_counting(self):
+        row = {"month":"2026-12", "totalKwh":25,
+               "tiers":{"basic":24,"peak":1},
+               "legacyTodWeights":{"offPeak":10,"midPeak":10,"peak":4},
+               "devices":{"rig":{"kwh":25,"tiers":{"basic":24,"peak":1}}}}
+        result = server_power_cost_preview(row, {}, now=now("2026-12-08"))
+        self.assertEqual(result["nominalUsd"], 4.72)
+        self.assertEqual(result["deviceCosts"]["rig"]["nominalUsd"], 4.72)
+        self.assertTrue(result["legacyTodEstimated"])
+        self.assertEqual(result["outOfPocketUsd"], 0)
+
+    def test_holidays_are_off_peak(self):
+        self.assertEqual(rate_for_now(now("2026-12-25",18)), "offPeak")
 
     def test_missing_telemetry_is_not_zero_cost(self):
         t=now()
