@@ -72,7 +72,7 @@ class FinancialCoreTests(unittest.TestCase):
         self.assertEqual(result["breakdown"]["crypto"], 200)
         self.assertFalse(result["businessVerified"])
 
-    def test_business_cash_overlap_is_subtracted_once_and_reported(self):
+    def test_business_cash_is_included_without_assumed_overlap(self):
         business = sum_business_rows([
             {"id": "ledger:cash", "name": "Cash / Bank",
              "category": "cash", "end": 250},
@@ -84,10 +84,10 @@ class FinancialCoreTests(unittest.TestCase):
         result = calculate_net_worth([
             {"category": "cash", "manual_value": 200},
         ], business, 0)
-        self.assertEqual(result["cashOverlapUsd"], 200)
-        self.assertEqual(result["breakdown"]["crypto"], 500)
-        self.assertEqual(result["total_net_worth"], 700)
-        self.assertTrue(result["needsTransferReconciliation"])
+        self.assertEqual(result["cashOverlapUsd"], 0)
+        self.assertEqual(result["breakdown"]["crypto"], 700)
+        self.assertEqual(result["total_net_worth"], 900)
+        self.assertFalse(result["needsTransferReconciliation"])
 
     def test_equipment_depreciation_honors_start_and_end_months(self):
         d = {"cost": 120, "startMonth": "2026-05", "usefulLifeMonths": 120}
