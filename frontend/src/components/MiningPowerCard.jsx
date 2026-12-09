@@ -549,7 +549,6 @@ export default function MiningPowerCard() {
         </div>
       </section>
 
-      {Number(status?.gpuMonthlyUsage?.["rtx2080super:unallocated"]?.kwh) > 0 && <p className="px-1 text-xs text-muted-foreground" title="Metered energy during missing or inconsistent GPU telemetry is included in the total but cannot be attributed to an individual GPU.">{Number(status.gpuMonthlyUsage["rtx2080super:unallocated"].kwh).toFixed(2)} kWh unallocated</p>}
       <section aria-label="Tracked mining rigs" className={"grid min-w-0 items-start gap-3 " + gpuGridClass}>
         {deviceRows.map(device => {
           const breakdown = status?.gpuBreakdown?.[device.id] ||
