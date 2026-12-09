@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from ..auth import current_user
 from ..db import get_db
 from ..models import Setting, User
-from ..power_cost import server_power_cost_preview, decimal_nonnegative, money
+from ..power_cost import (server_power_cost_preview, decimal_nonnegative, money,
+                          rate_for_now, freeze_legacy_tod_weights, TIME_OF_USE_FROM)
 from decimal import Decimal
 
 router = APIRouter(prefix="/api/power", tags=["power"])
@@ -27,7 +28,6 @@ MAX_WATTS_PER_DEVICE = 3000.0
 MAX_DEVICES = 8
 HISTORY_LIMIT = 288
 PACIFIC = ZoneInfo("America/Los_Angeles")
-TOD_EFFECTIVE_DATE = datetime(2026, 12, 10, 0, 0, tzinfo=PACIFIC)
 MAX_INTEGRATION_GAP_SECONDS = 300
 USAGE_MONTH_LIMIT = 13
 MAX_BACKFILL_INTERVALS = 24 * 8
@@ -40,17 +40,7 @@ def _now_iso() -> str:
 
 def _usage_tier(moment: datetime) -> str:
     """Return the billing bucket for a Pacific-local timestamp."""
-    local = moment.astimezone(PACIFIC)
-    if local < TOD_EFFECTIVE_DATE:
-        return "basic"
-    if local.weekday() >= 5:
-        return "offPeak"
-    hour = local.hour
-    if 17 <= hour < 21:
-        return "peak"
-    if hour >= 21 or hour < 7:
-        return "offPeak"
-    return "midPeak"
+    return rate_for_now(moment)
 
 
 def _month_key(moment: datetime) -> str:
@@ -231,8 +221,18 @@ def _gpu_month_display(month, settings, now):
     return devices, preview.get("deviceCosts") or {}, second.get("trackedSeconds", 0)
 
 
-def _illustrative_month_cost(month, gpu_usage):
-    """Display-only flat-rate estimate, completely separate from billing."""
+def _illustrative_month_cost(month, gpu_usage, settings=None, now=None):
+    """Display-only tariff estimate, completely separate from billing."""
+    if isinstance(month, dict) and str(month.get("month") or "") >= TIME_OF_USE_FROM:
+        devices = dict(gpu_usage or {})
+        devices.update(month.get("devices") or {})
+        preview = server_power_cost_preview({**month, "devices": devices}, settings or {}, now=now)
+        return {
+            "totalUsd": preview.get("nominalUsd"),
+            "deviceUsd": {key: row.get("nominalUsd") for key,row in preview.get("deviceCosts", {}).items()},
+            "estimated": preview.get("legacyTodEstimated", False),
+            "recordsFinancialExpense": False,
+        }
     rate = Decimal("0.16")
     def estimate(kwh):
         value = decimal_nonnegative(kwh)
@@ -262,7 +262,7 @@ async def power_status(user: User = Depends(current_user), db: Session = Depends
                                      value.get("latest"), now)
     gpu_usage, gpu_costs, split_seconds = _gpu_month_display(month, settings.value if settings else {}, now)
     return {
-        "illustrativeMonthlyCost": _illustrative_month_cost(month, gpu_usage),
+        "illustrativeMonthlyCost": _illustrative_month_cost(month, gpu_usage, settings.value if settings else {}, now),
         "gpuMonthlyUsage": gpu_usage,
         "gpuMonthlyCosts": gpu_costs,
         "gpuSplitTrackedSeconds": split_seconds,
@@ -375,6 +375,7 @@ async def ingest_power(
             interval_kwh = average_watts * elapsed_seconds / 3_600_000
 
             month = dict(months.get(key) or {})
+            freeze_legacy_tod_weights(month)
             tiers = dict(month.get("tiers") or {})
             days = dict(month.get("days") or {})
             month_devices = dict(month.get("devices") or {})
@@ -546,6 +547,7 @@ async def backfill_power_history(
         tier = _usage_tier(midpoint)
 
         month = dict(months.get(key) or {})
+        freeze_legacy_tod_weights(month)
         tiers = dict(month.get("tiers") or {})
         days = dict(month.get("days") or {})
         month_devices = dict(month.get("devices") or {})
