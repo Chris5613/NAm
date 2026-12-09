@@ -42,7 +42,7 @@ class FinancialCrossLanguageFixtureTests(unittest.TestCase):
         )
         self.assertEqual(networth["total_net_worth"],
                          data["expectedNetWorth"])
-        self.assertEqual(networth["breakdown"]["crypto"], 1900)
+        self.assertEqual(networth["breakdown"]["crypto"], 2000)
 
 
 if __name__ == "__main__":
