@@ -4,7 +4,7 @@ Existing NAm user policy: mining electricity supplied free from November 2026
 until that policy is explicitly changed. A nominal utility estimate remains
 visible for monitoring but MUST NOT become a bill, expense or income offset.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from calendar import monthrange
 from zoneinfo import ZoneInfo
@@ -55,15 +55,84 @@ def read_rates(settings):
     return rates
 
 
-def rate_for_now(now, rates):
+def is_pge_holiday(day):
+    def observed(d):
+        return d + timedelta(days=-1 if d.weekday() == 5 else 1 if d.weekday() == 6 else 0)
+    y = day.year
+    may = date(y, 5, 31)
+    sep = date(y, 9, 1)
+    nov = date(y, 11, 1)
+    return day in {observed(date(y, 1, 1)), observed(date(y+1, 1, 1)),
+        may-timedelta(days=may.weekday()), observed(date(y, 7, 4)),
+        sep+timedelta(days=(-sep.weekday())%7),
+        nov+timedelta(days=(3-nov.weekday())%7+21), observed(date(y, 12, 25))}
+
+
+def rate_for_now(now, rates=None):
     local = now.astimezone(PACIFIC)
-    if local < datetime(2026, 12, 10, tzinfo=PACIFIC):
+    if local.strftime("%Y-%m") < TIME_OF_USE_FROM:
         return "basic"
-    if local.weekday() >= 5 or local.hour >= 21 or local.hour < 7:
+    if local.weekday() >= 5 or is_pge_holiday(local.date()) or local.hour >= 21 or local.hour < 7:
         return "offPeak"
     if 17 <= local.hour < 21:
         return "peak"
     return "midPeak"
+
+
+def legacy_tod_weights(usage):
+    """Estimate old basic-bucket energy from daily kWh and local elapsed hours."""
+    if not isinstance(usage, dict):
+        return None
+    names = ("offPeak", "midPeak", "peak")
+    saved = usage.get("legacyTodWeights")
+    if isinstance(saved, dict):
+        values = {name: decimal_nonnegative(saved.get(name)) for name in names}
+        if all(v is not None for v in values.values()):
+            total = sum(values.values(), Decimal("0"))
+            if total > 0:
+                return {name: v/total for name,v in values.items()}
+    try:
+        end = datetime.fromisoformat(str(usage.get("lastUpdatedAt"))).astimezone(PACIFIC)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    days = usage.get("days")
+    if not isinstance(days, dict):
+        return None
+    amounts = dict.fromkeys(names, Decimal("0"))
+    for key, row in days.items():
+        if not isinstance(row, dict):
+            continue
+        energy = decimal_nonnegative(row.get("kwh"))
+        if not energy:
+            continue
+        try:
+            day = date.fromisoformat(key)
+        except (ValueError, TypeError):
+            continue
+        hours = dict.fromkeys(names, Decimal("0"))
+        for hour in range(24):
+            stamp = datetime(day.year, day.month, day.day, hour, tzinfo=PACIFIC)
+            if stamp >= end:
+                break
+            length = min(3600, max(0, (end-stamp).total_seconds()))
+            tier = rate_for_now(stamp)
+            if tier in hours:
+                hours[tier] += Decimal(str(length))
+        seconds = sum(hours.values(), Decimal("0"))
+        if seconds:
+            for name in names:
+                amounts[name] += energy * hours[name]/seconds
+    total = sum(amounts.values(), Decimal("0"))
+    return {name: amount/total for name,amount in amounts.items()} if total else None
+
+
+def freeze_legacy_tod_weights(month):
+    if (str(month.get("month") or "") >= TIME_OF_USE_FROM
+            and not month.get("legacyTodWeights")
+            and decimal_nonnegative((month.get("tiers") or {}).get("basic"))):
+        weights = legacy_tod_weights(month)
+        if weights:
+            month["legacyTodWeights"] = {name: float(v) for name,v in weights.items()}
 
 
 def usage_nominal_cost(usage, rates):
@@ -89,6 +158,13 @@ def usage_nominal_cost(usage, rates):
     # Tiers are cumulative observed energy, not a free second set of kWh.
     if abs(sum(values.values(), Decimal("0")) - kwh) > Decimal("0.05"):
         return None, "tier-kwh-do-not-reconcile"
+    basic = values.pop("basic")
+    if basic:
+        weights = legacy_tod_weights(usage)
+        if weights is None:
+            return None, "missing-legacy-time-of-day-estimate"
+        for name, fraction in weights.items():
+            values[name] += basic * fraction
     return sum((value * rates[name] for name, value in values.items()), Decimal("0")), None
 
 
@@ -127,6 +203,7 @@ def server_power_cost_preview(usage, settings, latest=None, now=None, month_over
         dev_usage = {
             "month": month, "totalKwh": item.get("kwh"),
             "tiers": item.get("tiers"),
+            "legacyTodWeights": legacy_tod_weights(row),
         }
         value, fault = usage_nominal_cost(dev_usage, rates)
         device_costs[str(key)] = {
@@ -146,7 +223,7 @@ def server_power_cost_preview(usage, settings, latest=None, now=None, month_over
     fresh = 0 <= age <= 90 and watts is not None
     if month != local.strftime("%Y-%m"):
         fresh = False
-    daily_nominal = (watts / Decimal(1000) * rates[current_tier] * 24) if fresh else None
+    daily_nominal = (watts / Decimal(1000) * sum((rates[rate_for_now(local.replace(hour=h, minute=0, second=0, microsecond=0))] for h in range(24)), Decimal("0"))) if fresh else None
     daily_paid = (0.0 if free else money(daily_nominal)) if daily_nominal is not None else None
     tracked_seconds = decimal_nonnegative(row.get("trackedSeconds")) if row else None
     tracked_days = tracked_seconds / Decimal(86400) if tracked_seconds else None
@@ -161,6 +238,7 @@ def server_power_cost_preview(usage, settings, latest=None, now=None, month_over
         "month": month, "complete": reason is None,
         "reason": reason, "measuredKwh": float(measured) if measured is not None else None,
         "nominalUsd": nominal_usd, "outOfPocketUsd": paid_usd,
+        "legacyTodEstimated": bool(row and month >= TIME_OF_USE_FROM and decimal_nonnegative((row.get("tiers") or {}).get("basic"))),
         "freeMiningPower": free,
         "currentRate": {
             "tier": current_tier,
@@ -172,7 +250,7 @@ def server_power_cost_preview(usage, settings, latest=None, now=None, month_over
             "calculatedAt": now.isoformat(),
         },
         "dailyNominalUsd": money(daily_nominal) if daily_nominal is not None else None,
-        "hourlyOutOfPocketUsd": round(daily_paid / 24, 5) if daily_paid is not None else None,
+        "hourlyOutOfPocketUsd": (0.0 if free else round(float(watts / Decimal(1000) * rates[current_tier]), 5)) if fresh else None,
         "dailyOutOfPocketUsd": daily_paid,
         "projectedOutOfPocketMonthEndUsd": projection,
         "deviceCosts": device_costs,
