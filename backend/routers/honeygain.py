@@ -191,8 +191,12 @@ def combined_wallet_observation(jump, regular):
                 continue
             target = history.setdefault(day, {"firstCredits": 0, "lastCredits": 0})
             target["lastCredits"] += max(0, last - first)
-    return {"latest": latest, "balanceCredits": latest.get("jumpTaskBalanceCredits"),
-            "balanceUsd": latest.get("balanceUsd"), "wallets": latests,
+    # The project balance represents both observed wallets, not the last
+    # wallet to sync. Keep the latest reading only for freshness metadata.
+    total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in latests.values())
+    total_usd = round(sum(float(row.get("balanceUsd") or 0) for row in latests.values()), 6)
+    return {"latest": latest, "balanceCredits": total_credits,
+            "balanceUsd": total_usd, "wallets": latests,
             "sourceOfCalculation": "backend-jumptask-observed-balance",
             "bookedFinancialIncome": False, "monthlyIncomeRecorded": False,
             "dailyHistory": history, "historyTimezone": "America/Los_Angeles"}
