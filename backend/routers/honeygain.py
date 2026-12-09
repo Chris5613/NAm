@@ -4,7 +4,7 @@ This is an opt-in companion integration; the broker accepts already normalized
 readings and never makes requests to undocumented Honeygain endpoints.
 Honeygain and JumpTask values remain separate, non-booked observations.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from math import isfinite
 import hashlib
 import hmac
@@ -183,14 +183,34 @@ def combined_wallet_observation(jump, regular):
     latest = {**latests[active], "wallet": active}
     history = {}
     for data in wallets.values():
-        for day, row in (data.get("dailyHistory") or {}).items():
+        daily = data.get("dailyHistory") or {}
+        for day, row in daily.items():
             if not isinstance(row, dict):
                 continue
             first, last = row.get("firstCredits"), row.get("lastCredits")
             if not isinstance(first, (int, float)) or not isinstance(last, (int, float)):
                 continue
+            # Use the last near-midnight observation from the previous Pacific
+            # day, not the first morning sync. Never bridge across wallet modes,
+            # missing days, long gaps before midnight or a balance decrease.
+            baseline = first
+            if day >= "2026-12-09":
+                try:
+                    midnight = datetime.fromisoformat(day).replace(tzinfo=PACIFIC)
+                    prior_day = (midnight.date() - timedelta(days=1)).isoformat()
+                    prior = daily.get(prior_day) or {}
+                    prior_credits = prior.get("lastCredits")
+                    stamp = datetime.fromisoformat(prior.get("lastObservedAt") or "")
+                    gap = (midnight.astimezone(timezone.utc) -
+                           stamp.astimezone(timezone.utc)).total_seconds()
+                    if (stamp.tzinfo is not None and 0 <= gap <= 900 and
+                            isinstance(prior_credits, (int, float)) and
+                            0 <= prior_credits <= first):
+                        baseline = prior_credits
+                except (ValueError, TypeError, OverflowError):
+                    pass
             target = history.setdefault(day, {"firstCredits": 0, "lastCredits": 0})
-            target["lastCredits"] += max(0, last - first)
+            target["lastCredits"] += max(0, last - baseline)
     # The project balance represents both observed wallets, not the last
     # wallet to sync. Keep the latest reading only for freshness metadata.
     total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in latests.values())
