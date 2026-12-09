@@ -532,13 +532,13 @@ function HoneygainSyncPanel({ snapshot }) {
   const latest = snapshot?.latest;
   return (
     <div className="border-t border-border/40 px-5 py-4 space-y-2">
-      <div className="text-xs font-semibold">JumpTask · {latest ? "Balance tracked" : "Awaiting first reading"}</div>
+      <div className="text-xs font-semibold">{latest?.wallet === "honeygain" ? "Honeygain" : "JumpTask"} · {latest ? "Balance tracked" : "Awaiting first reading"}</div>
       <p className="text-xs text-muted-foreground">
         Honeygain checks with the other projects during NAm's one-minute refresh when the updated Chrome extension is installed. A five-minute background check remains as backup. Only successful readings update the sync time; Honeygain-mode income remains excluded.
       </p>
       {latest && (
         <div className="grid grid-cols-2 gap-3 text-xs">
-          <div>JumpTask credits <strong className="block text-white">{Number(latest.jumpTaskBalanceCredits).toFixed(4)}</strong></div>
+          <div>{latest.wallet === "honeygain" ? "Honeygain" : "JumpTask"} credits <strong className="block text-white">{Number(latest.jumpTaskBalanceCredits).toFixed(4)}</strong></div>
           <div>Estimated USD equivalent <strong className="block text-white">{formatCurrency(snapshot?.balanceUsd)}</strong></div>
           <div className="col-span-2 text-muted-foreground">Last reading: {latest.observedAt || "—"} (UTC) · {latest.evidenceLabel}</div>
         </div>
