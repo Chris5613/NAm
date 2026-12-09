@@ -207,7 +207,7 @@ function DeviceCard({ device, monthlyUsage, backendDeviceCost, illustrativeCost,
           <p className="flex items-center gap-1 text-[15px] font-semibold tabular-nums text-amber-400">
             <Coins className="h-3 w-3 shrink-0" />{monthlyCost == null ? "—" : money(monthlyCost)}
           </p>
-          <p className="mt-1 text-[11px] leading-snug text-muted-foreground" title="Illustrative only at $0.16/kWh; not an actual expense">Monthly cost</p>
+          <p className="mt-1 text-[11px] leading-snug text-muted-foreground" title="PGE time-of-day estimate; not an actual expense">Monthly cost</p>
         </div>
       </div>
     </section>
@@ -541,7 +541,7 @@ export default function MiningPowerCard() {
           </p>
           <p className="mt-1 text-xl font-semibold leading-none tabular-nums text-cyan-300">{monthKwh.toFixed(2)} kWh</p>
         </div>
-        <div title="Illustrative only at $0.16/kWh; actual electricity expenses are unchanged" className="min-w-0 border-t border-border/35 py-2 sm:border-t-0 sm:px-4 sm:py-1">
+        <div title="PGE time-of-day estimate; earlier daily totals are allocated by time band; actual electricity expenses are unchanged" className="min-w-0 border-t border-border/35 py-2 sm:border-t-0 sm:px-4 sm:py-1">
           <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <Coins className="h-3.5 w-3.5 shrink-0 text-amber-400" />Total Monthly Cost
           </p>
