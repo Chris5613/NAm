@@ -94,8 +94,8 @@ async def browser_ingest(payload: dict[str, Any],
     """
     if payload.get("source") != "honeygain-dashboard-visible":
         raise HTTPException(422, "Invalid browser observation source.")
-    if payload.get("evidenceLabel") not in ("jumptask-balance", "transferred-to-jumptask"):
-        raise HTTPException(422, "Expected an explicitly labeled JumpTask reading.")
+    if payload.get("evidenceLabel") not in ("jumptask-balance", "transferred-to-jumptask", "honeygain-balance", "current-balance"):
+        raise HTTPException(422, "Expected an explicitly labeled wallet reading.")
     credits = _credits(payload, "jumpTaskBalanceCredits")
     if credits is None:
         raise HTTPException(422, "jumpTaskBalanceCredits is required.")
@@ -110,7 +110,9 @@ async def browser_ingest(payload: dict[str, Any],
     }
     # Separate namespace: legacy Honeygain-mode daily-credit observations
     # cannot contaminate JumpTask totals or reappear on the new card.
-    key = "honeygain_jumptask_balance_v1"
+    key = ("honeygain_regular_balance_v1" if payload["evidenceLabel"] in
+           ("honeygain-balance", "current-balance") else "honeygain_jumptask_balance_v1")
+    latest["wallet"] = "honeygain" if key == "honeygain_regular_balance_v1" else "jumptask"
     stored = _get(db, user.id, key)
     old = dict(stored.value or {}) if stored else {}
     # Immutable UTC-date sample history is server-owned. We retain the first
@@ -170,19 +172,38 @@ async def ingest(payload: dict[str, Any], authorization: str | None = Header(Non
     uid = _auth(db, authorization)
     return _store_reading(db, uid, payload, "local-honeygain-bridge")
 
+def combined_wallet_observation(jump, regular):
+    """Independent wallet deltas; never compare a balance across wallets."""
+    wallets = {"jumptask": jump or {}, "honeygain": regular or {}}
+    latests = {name: data.get("latest") for name, data in wallets.items()
+               if isinstance(data.get("latest"), dict)}
+    if not latests:
+        return None
+    active = max(latests, key=lambda name: str(latests[name].get("observedAt") or ""))
+    latest = {**latests[active], "wallet": active}
+    history = {}
+    for data in wallets.values():
+        for day, row in (data.get("dailyHistory") or {}).items():
+            if not isinstance(row, dict):
+                continue
+            first, last = row.get("firstCredits"), row.get("lastCredits")
+            if not isinstance(first, (int, float)) or not isinstance(last, (int, float)):
+                continue
+            target = history.setdefault(day, {"firstCredits": 0, "lastCredits": 0})
+            target["lastCredits"] += max(0, last - first)
+    return {"latest": latest, "balanceCredits": latest.get("jumpTaskBalanceCredits"),
+            "balanceUsd": latest.get("balanceUsd"), "wallets": latests,
+            "sourceOfCalculation": "backend-jumptask-observed-balance",
+            "bookedFinancialIncome": False, "monthlyIncomeRecorded": False,
+            "dailyHistory": history, "historyTimezone": "America/Los_Angeles"}
+
+
 @router.get("/status")
 async def status(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
-    row = _get(db, user.id, "honeygain_jumptask_balance_v1")
-    value = dict(row.value or {}) if row else {}
-    latest = value.get("latest")
-    return {
-        "latest": latest,
-        "balanceCredits": latest.get("jumpTaskBalanceCredits") if latest else None,
-        "balanceUsd": latest.get("balanceUsd") if latest else None,
+    jump = _get(db, user.id, "honeygain_jumptask_balance_v1")
+    regular = _get(db, user.id, "honeygain_regular_balance_v1")
+    return combined_wallet_observation(jump.value if jump else {}, regular.value if regular else {}) or {
+        "latest": None, "balanceCredits": None, "balanceUsd": None,
         "sourceOfCalculation": "backend-jumptask-observed-balance",
-        "bookedFinancialIncome": False,
-        "monthlyIncomeRecorded": False,
-        "dailyHistory": value.get("dailyHistory", {}),
-        "historyTimezone": "America/Los_Angeles",
-        "trackedBy": "NAm PostgreSQL backend; Chrome extension supplies observations",
+        "bookedFinancialIncome": False, "monthlyIncomeRecorded": False, "dailyHistory": {},
     }
