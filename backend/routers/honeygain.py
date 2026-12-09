@@ -182,7 +182,7 @@ def combined_wallet_observation(jump, regular):
     active = max(latests, key=lambda name: str(latests[name].get("observedAt") or ""))
     latest = {**latests[active], "wallet": active}
     history = {}
-    for data in wallets.values():
+    for name, data in wallets.items():
         daily = data.get("dailyHistory") or {}
         for day, row in daily.items():
             if not isinstance(row, dict):
@@ -190,27 +190,25 @@ def combined_wallet_observation(jump, regular):
             first, last = row.get("firstCredits"), row.get("lastCredits")
             if not isinstance(first, (int, float)) or not isinstance(last, (int, float)):
                 continue
-            # Use the last near-midnight observation from the previous Pacific
-            # day, not the first morning sync. Never bridge across wallet modes,
-            # missing days, long gaps before midnight or a balance decrease.
+            # Carry the prior calendar day's closing observation forward.
+            # This is a closing-to-closing estimate, not exact midnight data.
+            # Never infer income across missing days or wallet balance resets.
             baseline = first
-            if day >= "2026-12-09":
-                try:
-                    midnight = datetime.fromisoformat(day).replace(tzinfo=PACIFIC)
-                    prior_day = (midnight.date() - timedelta(days=1)).isoformat()
-                    prior = daily.get(prior_day) or {}
-                    prior_credits = prior.get("lastCredits")
-                    stamp = datetime.fromisoformat(prior.get("lastObservedAt") or "")
-                    gap = (midnight.astimezone(timezone.utc) -
-                           stamp.astimezone(timezone.utc)).total_seconds()
-                    if (stamp.tzinfo is not None and 0 <= gap <= 900 and
-                            isinstance(prior_credits, (int, float)) and
-                            0 <= prior_credits <= first):
-                        baseline = prior_credits
-                except (ValueError, TypeError, OverflowError):
-                    pass
-            target = history.setdefault(day, {"firstCredits": 0, "lastCredits": 0})
+            basis = "first-observation"
+            try:
+                prior_day = (datetime.fromisoformat(day).date() - timedelta(days=1)).isoformat()
+                prior = daily.get(prior_day) or {}
+                prior_credits = prior.get("lastCredits")
+                if (isinstance(prior_credits, (int, float)) and
+                        0 <= prior_credits <= first and last >= first):
+                    baseline = prior_credits
+                    basis = "previous-day-close"
+            except (ValueError, TypeError, OverflowError):
+                pass
+            target = history.setdefault(day, {"firstCredits": 0, "lastCredits": 0,
+                                              "walletBaselines": {}})
             target["lastCredits"] += max(0, last - baseline)
+            target["walletBaselines"][name] = basis
     # The project balance represents both observed wallets, not the last
     # wallet to sync. Keep the latest reading only for freshness metadata.
     total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in latests.values())
