@@ -231,6 +231,7 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
       typeof honeygain.balanceUsd === "number" &&
       Number.isFinite(honeygain.balanceUsd) && honeygain.balanceUsd >= 0
       ? {latest:{...honeygain.latest}, balanceUsd:honeygain.balanceUsd,
+          wallets: honeygain.wallets || {},
           dailyHistory: honeygain.dailyHistory && typeof honeygain.dailyHistory === "object"
             && !Array.isArray(honeygain.dailyHistory)
             ? {...honeygain.dailyHistory} : {},
