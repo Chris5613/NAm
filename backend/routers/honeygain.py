@@ -209,6 +209,15 @@ def combined_wallet_observation(jump, regular):
                                               "walletBaselines": {}})
             target["lastCredits"] += max(0, last - baseline)
             target["walletBaselines"][name] = basis
+    # Owner-approved Dec 9 reconciliation: the combined balance at the
+    # reconciliation reading was 32999.90 credits; 28415.53 credits were
+    # accounted for through Dec 8, including the existing $3 adjustment.
+    # Replace that day's observed delta with the reconciled amount plus
+    # subsequent wallet growth. Do not modify other dates or wallet balances.
+    reconciled = history.get("2026-12-09")
+    if reconciled is not None:
+        reconciled["lastCredits"] += 4179.74
+        reconciled["reconciliationCredits"] = 4179.74
     # The project balance represents both observed wallets, not the last
     # wallet to sync. Keep the latest reading only for freshness metadata.
     total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in latests.values())
