@@ -38,6 +38,7 @@ def wallet_evidence(wallets, cache, now=None):
     missing = 0
     stale = 0
     prices = []
+    dated_prices = []
     source_dates = []
     for wallet in registered:
         raw = data.get(str(wallet.id))
@@ -70,11 +71,12 @@ def wallet_evidence(wallets, cache, now=None):
             price = nonnegative_decimal(btc[0].get("price"))
             if price is not None and price > 0:
                 prices.append(price)
+                dated_prices.append((stamp, price))
 
     observed_prices = sorted(set(prices))
-    fallback_price = observed_prices[0] if len(observed_prices) == 1 and (
-        len(prices) == len(registered) - missing
-    ) else None
+    # Wallets refresh independently, so small quote differences are normal.
+    # Use the freshest positive observed quote as one common fallback price.
+    fallback_price = max(dated_prices, key=lambda item: item[0])[1] if dated_prices else None
     return {
         "walletCount": len(registered),
         "observedWalletCount": len(registered) - missing,
