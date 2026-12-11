@@ -13,7 +13,19 @@ function signature(reading) {
 async function onReading(event) {
   if (event.source !== window || event.origin !== window.location.origin) return;
   const data = event.data;
-  if (data?.source !== "nam-honeygain-extension" || data?.type !== "HONEYGAIN_READING") return;
+  if (data?.source !== "nam-honeygain-extension") return;
+  if (data.type === "HONEYGAIN_TRANSACTIONS") {
+    if (!Array.isArray(data.transactions) || data.transactions.length > 3000 || typeof data.signature !== "string") return;
+    try {
+      const result = await api.post("/api/honeygain/transactions", {transactions:data.transactions});
+      acknowledge(data.signature);
+      window.dispatchEvent(new Event("nam-honeygain-updated"));
+    } catch (error) {
+      console.warn("Honeygain transaction import failed:", error?.message);
+    }
+    return;
+  }
+  if (data.type !== "HONEYGAIN_READING") return;
   const reading = data.reading;
   if (!reading || !Number.isFinite(reading.jumpTaskBalanceCredits) || reading.jumpTaskBalanceCredits < 0 ||
       !["jumptask-balance", "transferred-to-jumptask", "honeygain-balance", "current-balance"].includes(reading.evidenceLabel)) return;
