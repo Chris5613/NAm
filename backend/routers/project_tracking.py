@@ -1128,8 +1128,8 @@ async def earnings_dashboard(
     # Keep original provider timestamps; a page refresh is not a new reading.
     bixberry_observation = setting(db, user.id, BIXBERRY_KEY) or {}
     honeygain_saved = setting(db, user.id, "honeygain_jumptask_balance_v1") or {}
-    from .honeygain import combined_wallet_observation, TRANSACTION_KEY
-    honeygain_observation = combined_wallet_observation(honeygain_saved, setting(db, user.id, "honeygain_regular_balance_v1") or {}, setting(db, user.id, TRANSACTION_KEY) or {})
+    from .honeygain import combined_wallet_observation
+    honeygain_observation = combined_wallet_observation(honeygain_saved, setting(db, user.id, "honeygain_regular_balance_v1") or {})
     rabid_today = setting(db, user.id, RABID_EARNINGS_PREFIX + today.isoformat()) or {}
     neb_today = rabid_today.get("NEB_PAID") or rabid_today.get("NEB") or {}
     dashboard["projectObservations"] = {
