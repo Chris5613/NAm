@@ -238,3 +238,51 @@ async def status(user: User = Depends(current_user), db: Session = Depends(get_d
         "sourceOfCalculation": "backend-jumptask-observed-balance",
         "bookedFinancialIncome": False, "monthlyIncomeRecorded": False, "dailyHistory": {},
     }
+
+
+TRANSACTION_KEY = "honeygain_transactions_v1"
+
+@router.post("/transactions")
+def import_transactions(payload: dict[str, Any], user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = payload.get("transactions")
+    if not isinstance(rows, list) or len(rows) > 3000:
+        raise HTTPException(422, "Invalid transaction batch")
+    clean = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise HTTPException(422, "Invalid transaction")
+        tid = str(row.get("id", ""))
+        account = row.get("account")
+        kind = row.get("type")
+        if not tid.isdigit() or len(tid) > 40 or account not in ("hg", "jt") or not isinstance(kind, str) or len(kind) > 80:
+            raise HTTPException(422, "Invalid transaction identity")
+        try:
+            booked = datetime.strptime(row["booked_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            created = datetime.strptime(row["created_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            amount = float(row["amount_credits"])
+            if not isfinite(amount) or abs(amount) > 1e9:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise HTTPException(422, "Invalid transaction values")
+        clean[account + ":" + tid] = {"id": tid, "account": account, "type": kind,
+            "amount_credits": amount, "booked_at": booked.isoformat(),
+            "created_at": created.isoformat(), "createdPacificDay": created.astimezone(PACIFIC).date().isoformat()}
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    stored = _get(db, user.id, TRANSACTION_KEY)
+    merged = dict((stored.value or {}).get("transactions", {})) if stored else {}
+    merged.update(clean)
+    _save(db, user.id, TRANSACTION_KEY, {"transactions": merged, "syncedAt": datetime.now(timezone.utc).isoformat()})
+    db.commit()
+    return {"ok": True, "count": len(merged)}
+
+@router.get("/transactions")
+def read_transactions(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    stored = _get(db, user.id, TRANSACTION_KEY)
+    data = stored.value if stored else {}
+    rows = list(data.get("transactions", {}).values())
+    totals = {}
+    for row in rows:
+        if row["type"] in ("traffic", "boost", "winning", "achievement") and row["amount_credits"] > 0:
+            day = row["booked_at"][:10]
+            totals[day] = round(totals.get(day, 0) + row["amount_credits"], 6)
+    return {"transactions": rows, "bookedUtcCredits": totals, "syncedAt": data.get("syncedAt")}
