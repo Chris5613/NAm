@@ -172,7 +172,68 @@ async def ingest(payload: dict[str, Any], authorization: str | None = Header(Non
     uid = _auth(db, authorization)
     return _store_reading(db, uid, payload, "local-honeygain-bridge")
 
-def combined_wallet_observation(jump, regular):
+EARNING_TYPES = {"traffic", "boost", "winning", "achievement", "coupon", "referral", "content_delivery"}
+
+def reconcile_transaction_history(history, transaction_data, today=None):
+    """Replace covered estimates with provider credits; do not add two sources.
+    Pacific posting dates are not necessarily the dates traffic was earned.
+    Late batches retain the provider's assigned date as an approximation.
+    """
+    today = today or datetime.now(PACIFIC).date().isoformat()
+    rows = (transaction_data or {}).get("transactions") or {}
+    if not isinstance(rows, dict) or not rows:
+        return False
+    totals, displaced, booked_days = {}, {}, []
+    for row in rows.values():
+        if not isinstance(row, dict) or row.get("type") not in EARNING_TYPES:
+            continue
+        try:
+            booked = datetime.fromisoformat(row["booked_at"]).date()
+            created = datetime.fromisoformat(row["created_at"])
+            if created.tzinfo is None:
+                continue
+            posted = created.astimezone(PACIFIC).date()
+            amount = float(row["amount_credits"])
+            if not isfinite(amount) or amount <= 0:
+                continue
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        # A late posting belongs to its provider-assigned historical day.
+        # For ordinary postings use the actual Pacific credit date.
+        late = created.astimezone(timezone.utc).date() > booked
+        assigned = booked if late else posted
+        key, posted_key = assigned.isoformat(), posted.isoformat()
+        if key > today:
+            continue
+        booked_days.append(booked)
+        totals[key] = totals.get(key, 0) + amount
+        if posted_key != key:
+            displaced[posted_key] = displaced.get(posted_key, 0) + amount
+    if not totals:
+        return False
+    start = min(totals)
+    # Leave the unconfirmed tail provisional until newer provider bookings
+    # arrive. A UTC booking day is not a complete Pacific day.
+    cutoff = min((max(booked_days) - timedelta(days=1)).isoformat(),
+                 (datetime.fromisoformat(today).date() - timedelta(days=1)).isoformat())
+    for day in sorted(set(history) | set(totals)):
+        if day < start or day > today:
+            continue
+        entry = history.get(day) or {}
+        observed = max(0, float(entry.get("lastCredits", 0)) - float(entry.get("firstCredits", 0)))
+        credited = totals.get(day, 0)
+        if day <= cutoff:
+            value, basis = credited, "provider-credit-date"
+        else:
+            # These sources overlap; use a floor, never their sum.
+            value = max(credited, max(0, observed - displaced.get(day, 0)))
+            basis = "provisional-wallet-or-provider"
+        history[day] = {**entry, "firstCredits": 0, "lastCredits": round(value, 6),
+                        "transactionCredits": round(credited, 6), "earningsBasis": basis}
+    return True
+
+
+def combined_wallet_observation(jump, regular, transaction_data=None):
     """Independent wallet deltas; never compare a balance across wallets."""
     wallets = {"jumptask": jump or {}, "honeygain": regular or {}}
     latests = {name: data.get("latest") for name, data in wallets.items()
@@ -215,9 +276,10 @@ def combined_wallet_observation(jump, regular):
     # Replace that day's observed delta with the reconciled amount plus
     # subsequent wallet growth. Do not modify other dates or wallet balances.
     reconciled = history.get("2026-12-09")
-    if reconciled is not None:
+    if reconciled is not None and not (transaction_data or {}).get("transactions"):
         reconciled["lastCredits"] += 4179.74
         reconciled["reconciliationCredits"] = 4179.74
+    transaction_reconciled = reconcile_transaction_history(history, transaction_data)
     # The project balance represents both observed wallets, not the last
     # wallet to sync. Keep the latest reading only for freshness metadata.
     total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in latests.values())
@@ -226,14 +288,17 @@ def combined_wallet_observation(jump, regular):
             "balanceUsd": total_usd, "wallets": latests,
             "sourceOfCalculation": "backend-jumptask-observed-balance",
             "bookedFinancialIncome": False, "monthlyIncomeRecorded": False,
-            "dailyHistory": history, "historyTimezone": "America/Los_Angeles"}
+            "dailyHistory": history, "historyTimezone": "America/Los_Angeles",
+            "transactionReconciled": transaction_reconciled}
 
 
 @router.get("/status")
 async def status(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
     jump = _get(db, user.id, "honeygain_jumptask_balance_v1")
     regular = _get(db, user.id, "honeygain_regular_balance_v1")
-    return combined_wallet_observation(jump.value if jump else {}, regular.value if regular else {}) or {
+    transactions = _get(db, user.id, TRANSACTION_KEY)
+    return combined_wallet_observation(jump.value if jump else {}, regular.value if regular else {},
+                                       transactions.value if transactions else {}) or {
         "latest": None, "balanceCredits": None, "balanceUsd": None,
         "sourceOfCalculation": "backend-jumptask-observed-balance",
         "bookedFinancialIncome": False, "monthlyIncomeRecorded": False, "dailyHistory": {},
@@ -282,7 +347,7 @@ def read_transactions(user: User = Depends(current_user), db: Session = Depends(
     rows = list(data.get("transactions", {}).values())
     totals = {}
     for row in rows:
-        if row["type"] in ("traffic", "boost", "winning", "achievement") and row["amount_credits"] > 0:
+        if row["type"] in EARNING_TYPES and row["amount_credits"] > 0:
             day = row["booked_at"][:10]
             totals[day] = round(totals.get(day, 0) + row["amount_credits"], 6)
     return {"transactions": rows, "bookedUtcCredits": totals, "syncedAt": data.get("syncedAt")}
