@@ -2191,9 +2191,9 @@ const summary =
                     isAnimationActive={false}
                   >
                     <LabelList dataKey="value" position="top" offset={12}
-                      angle={monthlyPointCount > 14 ? -60 : 0}
+                      angle={0}
                       formatter={value => value == null ? "" : formatCurrency(value)}
-                      style={{fill:"#c7f9e5",fontSize:10,fontWeight:600,pointerEvents:"none"}} />
+                      style={{fill:"#c7f9e5",fontSize:monthlyPointCount > 14 ? 9 : 10,fontWeight:600,pointerEvents:"none"}} />
                   </Area>
                 </AreaChart>
               ) : earningsChartRange === "weekly" ? (
