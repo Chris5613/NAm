@@ -19,6 +19,7 @@ TRACKERS = {
     "RollerCoin": "project_income_rollercoin_tracker_v2",
     "Salad": "project_income_salad_tracker_v1",
     "Bixberry": "project_income_bixberry_tracker_v1",
+    "Loopscale": "yield_backend_loopscale_pnl_ledger_v1",
 }
 
 
@@ -81,6 +82,24 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
         if rental_basis == "reconciled-kryptex-rental-workers":
             rental_basis = "reconciled-kryptex-and-rabid-rentals"
         overwrite("Rentals", round(sources.get("Rentals", 0) + rental_neb, 8), rental_basis)
+
+    # Use dated backend P/L observations rather than missing or stale browser receipts.
+    # The earnings chart counts positive earnings, not negative mark-to-market P/L.
+    loopscale = mapping(mapping(trackers.get("Loopscale")).get("positions"))
+    loopscale_amounts = []
+    for position in loopscale.values():
+        raw = mapping(mapping(position).get("observedDaily")).get(day)
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            amount = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if isfinite(amount):
+            loopscale_amounts.append(amount)
+    if loopscale_amounts:
+        overwrite("Loopscale", max(0, round(sum(loopscale_amounts), 8)),
+                  "dated-loopscale-pnl")
 
     u = mapping(mapping(trackers.get("Unetwork")).get("daily")).get(day)
     if isinstance(u, dict) and (safe(u.get("micros")) or 0) > 0:
