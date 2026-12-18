@@ -92,8 +92,15 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   for (const row of data.weekDays) {
     if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(String(row.key)) ||
         !validValue(row.value)) return null;
+    // Older backend responses and cached previews did not include weekly
+    // sources. Recover them from the same dated backend monthly rows.
+    const dated = days.find(day => day.key === row.key);
+    const rawSources = dated?.sources ?? row.sources;
+    const sources = row.future === true || row.key > todayKey ? {} :
+      rawSources && typeof rawSources === "object" && !Array.isArray(rawSources)
+        ? copySources(rawSources) : {};
     weekDays.push({ key: row.key, day: row.day, date: row.date,
-      value: row.value, live: row.live === true, future: row.future === true });
+      value: row.value, live: row.live === true, future: row.future === true, sources });
   }
   const reviewDays = days.filter(row => !row.future &&
     (row.provisionalSources.length || Object.keys(row.correctedSourcesUsd).length))

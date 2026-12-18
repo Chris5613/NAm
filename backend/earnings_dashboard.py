@@ -232,6 +232,7 @@ def build_backend_earnings_dashboard(month, today_key, records, trackers, now=No
             "value": row["value"],
             "live": current == today,
             "future": row["future"],
+            "sources": row["sources"],
         })
     week_total = round(sum(row["value"] or 0 for row in week_days), 8)
 

@@ -261,3 +261,26 @@ test("the Neb card receives its own dated earnings without changing dashboard to
   expect(validateBackendEarningsSnapshot(data, "2026-11", "2026-11-14")
     .projectObservations.neb).toBeNull();
 });
+
+test("weekly sources survive validation and cache reload, including older responses", () => {
+  const data = backend(), storage = store();
+  data.days[9].sources = {Kryptex: 3.58, Loopscale: .86};
+  data.days[9].value = 4.44;
+  data.monthTotalUsd += 4.44;
+  data.weekDays[1].value = 4.44;
+  data.weeklyTotalUsd += 4.44;
+  const saved = writeBackendEarningsCache(7, "2026-11", data, storage);
+  expect(saved.data.weekDays[1].sources).toEqual({Kryptex:3.58, Loopscale:.86});
+  const cached = readBackendEarningsCache(7, "2026-11", "2026-11-14", storage);
+  expect(cached.data.weekDays[1].sources).toEqual({Kryptex:3.58, Loopscale:.86});
+  expect(cached.data.weekDays[5].sources).toEqual(data.todaySources);
+});
+
+test("weekly sources outside the displayed month are retained from the backend", () => {
+  const data = backend();
+  data.weekDays[0] = {key:"2026-10-31", day:"Sat", value:4.5, sources:{Kryptex:4.5}};
+  data.weekDays[6] = {key:"2026-11-15", day:"Sun", future:true, value:null, sources:{Kryptex:99}};
+  const result = validateBackendEarningsSnapshot(data, "2026-11", "2026-11-14");
+  expect(result.weekDays[0].sources).toEqual({Kryptex:4.5});
+  expect(result.weekDays[6].sources).toEqual({});
+});
