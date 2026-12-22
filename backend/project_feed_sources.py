@@ -5,6 +5,7 @@ balance for four extension providers. The provider tracker stored in
 PostgreSQL owns balance, quantity, source timestamp and price attribution.
 """
 from math import isfinite
+from .rollercoin_coins import wallet_values
 
 PROVIDER_TRACKERS = {
     "kryptex-project": "project_income_kryptex_tracker_v1",
@@ -40,15 +41,16 @@ def from_tracker(item, trackers):
         return None
 
     if project_id == "rollercoin-project":
-        balance_trx = nonnegative(tracker.get("currentTrxBalance"))
-        price = nonnegative(tracker.get("lastTrxPrice"))
-        synced_at = tracker.get("balanceSyncedAt") or tracker.get("lastSyncedAt")
-        if balance_trx is None or price is None or price <= 0 or not synced_at:
+        values = wallet_values(tracker)
+        synced_at = max((row["syncedAt"] for row in values.values() if row["syncedAt"]), default=None)
+        if not values or not synced_at:
             return None
+        multi = bool(tracker.get("coinWallets"))
         derived = {
-            "balanceUsd": round(balance_trx * price, 8),
-            "balanceTrx": balance_trx,
-            "trxUsdPrice": price,
+            "balanceUsd": round(sum(row["balanceUsd"] for row in values.values()), 8),
+            "balanceTrx": None if multi else values.get("TRX", {}).get("amount"),
+            "trxUsdPrice": None if multi else nonnegative(tracker.get("lastTrxPrice")),
+            "assetBalances": list(values.values()),
             "sourceLastSyncedAt": synced_at,
         }
     else:

@@ -6,6 +6,7 @@ provider-specific ledger establishes a confirmed dated reward. Unverified
 residuals remain explicit provisional evidence, never silently approved.
 """
 import calendar
+from .rollercoin_coins import extra_daily
 from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 from zoneinfo import ZoneInfo
@@ -108,7 +109,11 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
     r = mapping(trackers.get("RollerCoin"))
     roller_wallet = mapping(mapping(r.get("walletDaily")).get(day))
     roller_api = mapping(mapping(r.get("daily")).get(day))
-    if roller_wallet.get("usd") is not None:
+    additional = extra_daily(r).get(day)
+    if additional is not None:
+        base = safe(roller_wallet.get("usd")) if roller_wallet.get("usd") is not None else safe(roller_api.get("usd"))
+        overwrite("RollerCoin", (base or 0) + additional, "dated-rollercoin-multi-wallet")
+    elif roller_wallet.get("usd") is not None:
         overwrite("RollerCoin", roller_wallet["usd"], "dated-rollercoin-wallet")
     elif roller_api.get("usd") is not None:
         overwrite("RollerCoin", roller_api["usd"], "dated-rollercoin-reward")

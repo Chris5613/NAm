@@ -7,6 +7,7 @@ so their previously recorded monthly income remains in the frontend for now.
 from math import isfinite
 from typing import Any
 
+from .rollercoin_coins import extra_daily
 from .provider_stats import obj, numeric, unetwork_month_totals
 from .private_accounting import private_accounting_profile
 
@@ -91,6 +92,9 @@ def monthly_provider_income(trackers: dict, current_month: str) -> list[dict]:
                 else numeric(row.get("trx")) * trx_price
                 for row in entries
             ))
+
+    for day, usd in extra_daily(rollercoin).items():
+        add(month_from_day(day), "RollerCoin", usd)
 
     unetwork = obj(trackers.get("unetwork"))
     month_totals = unetwork_month_totals(unetwork)

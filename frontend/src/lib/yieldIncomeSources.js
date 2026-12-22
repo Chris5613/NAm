@@ -1,3 +1,4 @@
+import { rollerCoinExtraDaily } from "./rollerCoinCoins";
 import { withKryptexDailyBalance } from "./kryptexDailyBalance";
 import { withUnetworkDatedEarnings } from "./unetworkDailyIncome";
 import { luloSourcesForChartDay } from "./luloUtcDaily";
@@ -80,13 +81,12 @@ export function buildSourceTotalsForDay(key, context) {
   if (key === todayKey) {
     const income = luloSourcesForChartDay({}, luloProjects, key, todayKey, currentLuloUtc);
     const allocation = unetworkTracker?.daily?.[key];
+    const extraCoinUsd = rollerCoinExtraDaily(rollerCoinTracker)[key] || 0;
     const datedAmounts = {
       Kryptex: Number(kryptexTracker?.kryptexMiningDaily?.[key]) || 0,
       Salad: saladObservedTodayUsd(saladTracker, key),
-      RollerCoin: rollerCoinTracker?.daily?.[key]?.usd
-        ?? earningsLedger.days?.[key]?.sources?.RollerCoin
-        ?? (Number(rollerCoinTracker?.walletDaily?.[key]?.usd) > 0
-          ? rollerCoinTracker.walletDaily[key].usd : 0),
+      RollerCoin: Math.max(Number(earningsLedger.days?.[key]?.sources?.RollerCoin)||0,
+        Number(rollerCoinTracker?.daily?.[key]?.usd ?? rollerCoinTracker?.walletDaily?.[key]?.usd ?? 0)+extraCoinUsd),
       Stocks: stockPayoutTotal(stockPayouts, key),
       Unetwork: allocation?.count > 0 || allocation?.micros > 0 ? allocation.usd : 0,
     };
@@ -121,10 +121,11 @@ export function buildSourceTotalsForDay(key, context) {
     key
   );
 
+  const extraCoinUsd = rollerCoinExtraDaily(rollerCoinTracker)[key] || 0;
   const walletDay = rollerCoinTracker?.walletDaily?.[key];
   const minedEntry = rollerCoinTracker?.daily?.[key];
 
-  if (key === todayKey || walletDay || recoveredEarningsByDay?.[key]?.RollerCoin) {
+  if (key === todayKey || walletDay || extraCoinUsd || recoveredEarningsByDay?.[key]?.RollerCoin) {
     const priorLedgerUsd = Number(sources.RollerCoin) || 0;
     const datedUsd = Number(minedEntry?.usd) || 0;
     const changeTrx = Number(walletDay?.trx) || 0;
@@ -181,7 +182,7 @@ export function buildSourceTotalsForDay(key, context) {
 
     const persistedRecoveryUsd =
       Number(recoveredEarningsByDay?.[key]?.RollerCoin) || 0;
-    const totalUsd = Math.max(trackedTotalUsd, recoveredUsd, persistedRecoveryUsd);
+    const totalUsd = extraCoinUsd ? Math.max(priorLedgerUsd, datedUsd + (includeWalletChange ? walletChangeUsd : 0) + extraCoinUsd, recoveredUsd, persistedRecoveryUsd) : Math.max(trackedTotalUsd, recoveredUsd, persistedRecoveryUsd);
 
     if (totalUsd !== 0) sources.RollerCoin = totalUsd;
     else delete sources.RollerCoin;

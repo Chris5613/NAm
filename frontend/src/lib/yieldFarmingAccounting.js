@@ -1,3 +1,4 @@
+import { rollerCoinExtraDaily, rollerCoinTotalWalletValue } from "./rollerCoinCoins";
 // Core project-income calculations and persistence helpers.
 // Extracted without changing the original accounting algorithms.
 import { remoteStorage } from "@/lib/serverStore";
@@ -1260,11 +1261,7 @@ function getRollerCoinTrackerStats(
       ? storedCurrentTrxBalance
       : 0;
 
-  const currentBalanceUsd =
-    liveTrxPrice > 0
-      ? currentTrxBalance *
-        liveTrxPrice
-      : 0;
+  const currentBalanceUsd = rollerCoinTotalWalletValue(tracker);
 
   // Accounting: earned TRX quantity and its USD value at capture
   // remain distinct from current wallet market valuation. A token price
@@ -1304,6 +1301,11 @@ function getRollerCoinTrackerStats(
     ? Math.max(0, (lifetimeUsd / trackedLifetimeTrx))
     : liveTrxPrice;
   lifetimeUsd += getRollerCoinHistoricalTrx() * historicalReferencePrice;
+  for (const [day,usd] of Object.entries(rollerCoinExtraDaily(tracker))) {
+    lifetimeUsd += usd;
+    if (day.slice(0,7) === currentMonth) monthUsd += usd;
+    if (day === todayKey) todayUsd += usd;
+  }
 
   return {
     todayUsd,
@@ -3228,6 +3230,10 @@ Object.values(
         sum + (entry?.usd != null && Number.isFinite(Number(entry.usd))
           ? Number(entry.usd) : (Number(entry?.trx) || 0) * liveTrxPrice), 0));
   }
+  for (const [day,usd] of Object.entries(rollerCoinExtraDaily(rollerCoinTracker))) {
+    addEarning(day.slice(0,7), "RollerCoin", usd);
+  }
+
 
   const unetworkMonthTotals =
     getUnetworkMonthTotals(

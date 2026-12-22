@@ -1,3 +1,4 @@
+import { rollerCoinCombinedTracker } from "./rollerCoinCoins";
 // Daily *recorded* provider income, never projected APY or profitability.
 // null means no dated record is available; zero is a valid recorded amount.
 const sourceKey = name => String(name || "").trim().toLowerCase().replace(/\s+/g,"");
@@ -18,7 +19,7 @@ export function recordedDailyProviderIncome(source,day,history={}) {
     case "unitynetwork":
       return datedValue(history.unetwork?.daily,day,amount=>amount?.usd ?? amount);
     case "rollercoin": {
-      const wallet=datedValue(history.rollercoin?.walletDaily,day,amount=>amount?.usd ?? amount);
+      const wallet=datedValue(rollerCoinCombinedTracker(history.rollercoin).walletDaily,day,amount=>amount?.usd ?? amount);
       return wallet !== null ? wallet :
         datedValue(history.rollercoin?.daily,day,amount=>amount?.usd ?? amount);
     }

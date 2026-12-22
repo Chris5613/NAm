@@ -362,6 +362,8 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
 
   const {
     rollerCoinTracker,
+    selectRollerCoin,
+    refreshRollerCoinWallet,
     rollerCoinConnected,
     rollerCoinAuthenticated,
     rollerCoinOpen,
@@ -2532,6 +2534,7 @@ if (
                 ) {
                   return (
                     <RollerCoinProjectCard
+      onSelectCoin={selectRollerCoin}
       todayUsd={Number(displayDailySourceTotals["RollerCoin"]) || 0}
       onDeactivate={() => deactivateProject(item.key)}
                       key={
@@ -2573,9 +2576,7 @@ if (
                       onSync={
                         syncRollerCoinRange
                       }
-                      onRefresh={
-                        requestRollerCoinLatest
-                      }
+                      onRefresh={refreshRollerCoinWallet}
                       logo={
                         projectLogos[
                           "rollercoin-project"

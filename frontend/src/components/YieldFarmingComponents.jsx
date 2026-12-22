@@ -1,3 +1,4 @@
+import { ROLLERCOIN_COINS, selectedRollerCoin, rollerCoinWallet, rollerCoinWalletValue } from "@/lib/rollerCoinCoins";
 // Passive Income project cards, editors, and monthly-detail views.
 // Preserves existing visuals and callbacks from the original page.
 import { useEffect, useState } from "react";
@@ -1045,6 +1046,7 @@ function SaladProjectCard({
 
 function RollerCoinProjectCard({
   tracker,
+  onSelectCoin,
   stats,
   connected,
   authenticated,
@@ -1070,7 +1072,11 @@ function RollerCoinProjectCard({
   ] = useState(false);
 
 
-  const observedToday = Number(todayUsd);
+  const coin = selectedRollerCoin(tracker);
+  const wallet = rollerCoinWallet(tracker,coin);
+  const selectedValue = rollerCoinWalletValue(tracker,coin);
+  const formattedBalance = wallet.balance == null ? "Awaiting sync" : Number(wallet.balance).toLocaleString("en-US",{maximumFractionDigits:8})+" "+coin;
+  const observedToday = Number(coin === "TRX" ? Math.max(0, todayUsd - Object.values(tracker?.coinWallets || {}).reduce((sum,w)=>sum+(Number(w?.daily?.[getTodayKey()]?.usd)||0),0)) : wallet.daily?.[getTodayKey()]?.usd || 0);
   const dailyIncome = Number.isFinite(observedToday)
     ? Math.max(0, observedToday)
     : 0;
@@ -1115,8 +1121,8 @@ return (
                 ● {connected ? "Online" : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums"><span className="text-[14px] font-semibold">{formatCurrency(stats?.currentBalanceUsd)}</span><span className="text-[10px] text-muted-foreground">{Number(stats?.currentTrxBalance || 0).toFixed(2)} TRX</span></div>
-            {(!stats?.lastSyncedAt || Date.now() - Date.parse(stats.lastSyncedAt) > 2 * 60 * 60 * 1000) && (
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums"><span className="text-[14px] font-semibold">{selectedValue == null ? "—" : formatCurrency(selectedValue)}</span><span className="text-[10px] text-muted-foreground">{formattedBalance}</span></div>
+            {(!wallet.syncedAt || Date.now() - Date.parse(wallet.syncedAt) > 2 * 60 * 60 * 1000) && (
               <div className="mt-0.5 text-[10px] text-amber-300">Wallet reading stale · balance may be cached</div>
             )}
           </div>
@@ -1126,6 +1132,20 @@ return (
 
     {expanded && (
         <ProjectDetailsModal title={"RollerCoin"} onClose={() => setExpanded(false)} onDeactivate={onDeactivate} projections={{ daily: dailyIncome, monthly: monthlyIncome, yearly: yearlyIncome }}>
+      <div className="border-t border-border/40 px-5 py-4 space-y-3">
+        <label className="flex items-center justify-between gap-3 text-sm font-medium">
+          Mining coin
+          <select aria-label="Mining coin" value={coin} onChange={e=>onSelectCoin(e.target.value)} className="rounded-lg border border-border bg-[#13181e] px-3 py-2 text-sm">
+            {ROLLERCOIN_COINS.map(symbol=><option key={symbol} value={symbol}>{symbol}</option>)}
+          </select>
+        </label>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Wallet balance</span><span>{formattedBalance}</span></div>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">USD value</span><span>{selectedValue == null ? "Awaiting sync / price" : formatCurrency(selectedValue)}</span></div>
+        {selectedValue == null && <p className="text-xs text-muted-foreground">{wallet.balance == null ? `Waiting for a confirmed ${coin} balance. Update the extension and open the wallet if needed.` : `No USD quote available for ${coin}.`}</p>}
+        {message && <p className="text-xs text-muted-foreground">{message}</p>}
+        <button type="button" className="text-xs text-sky-400" onClick={onRefresh}>Refresh wallet</button>
+        <p className="text-[11px] text-muted-foreground">Changes tracking only. Set mining power on RollerCoin itself.</p>
+      </div>
       <div className="border-t border-border/40 px-5 py-4">
         <ProjectPaybackEditor
           value={

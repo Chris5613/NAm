@@ -4,6 +4,7 @@ Never turns earned income into an asset twice, never adds a wallet balance to
 revenue, and never writes an inferred bank opening or financial transaction.
 """
 import re
+from .rollercoin_coins import wallet_values, total_wallet_value
 from .financial_core import (
     cents, number, maybe_number, normalize_lines, activity,
     phone_asset_rows, build_statement_rows, sum_business_rows, neb_journal_activity,
@@ -53,10 +54,8 @@ def current_live_assets(settings, bitcoin_usd, neb_holding=None):
                                     tracker.get("lastSyncedAt")):
             latest[name] = current
     roller = obj(settings.get("project_income_rollercoin_tracker_v2"))
-    trx = maybe_number(roller.get("currentTrxBalance"))
-    quote = maybe_number(roller.get("lastTrxPrice"))
-    if trx is not None and quote is not None and quote > 0 and roller.get("lastSyncedAt"):
-        latest["rollercoin"] = trx * quote
+    if any(row["syncedAt"] for row in wallet_values(roller).values()):
+        latest["rollercoin"] = total_wallet_value(roller)
     # A confirmed Lulo withdrawal changed the *Financials reporting asset*
     # to zero. Keep the historical project ledger and performance unchanged.
     # The general project feed can still contain a pre-withdrawal holding.

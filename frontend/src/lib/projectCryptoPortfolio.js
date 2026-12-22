@@ -1,3 +1,4 @@
+import {rollerCoinWallet, rollerCoinWalletValue} from "./rollerCoinCoins";
 import {
   projectsApi,
   walletsApi,
@@ -562,19 +563,24 @@ function getRollerCoinTracker() {
 
 function createRollerCoinEntry(livePrice = 0) {
   const tracker = getRollerCoinTracker();
+  if (!tracker) return null;
   const current = currentRollerCoinBalance(tracker, livePrice);
-  if (!current) return null;
-  const { trx: trxBalance, price: trxPrice, balanceUsd: balance } = current;
+  const assets = [];
+  if (current) assets.push({id:"rollercoin-trx-balance",asset:"TRX",strategy:"RollerCoin current wallet",balance:current.balanceUsd,quantity:current.trx,price:current.price,apy:0});
+  for (const coin of Object.keys(tracker.coinWallets || {})) {
+    if (coin==="TRX") continue;
+    const wallet=rollerCoinWallet(tracker,coin), balance=rollerCoinWalletValue(tracker,coin);
+    if (balance != null) assets.push({id:"rollercoin-"+coin.toLowerCase()+"-balance",asset:coin,strategy:"RollerCoin current wallet",balance,quantity:wallet.balance,price:wallet.price,apy:0});
+  }
+  if (!assets.length) return null;
   const stats = getRollerCoinTrackerStats(tracker);
   return {
     id: "rollercoin-live", platform: "RollerCoin", logo: "", live: true,
-    balance, apy: 0,
+    balance: assets.reduce((sum,a)=>sum+a.balance,0), apy: 0,
     earned: number(stats.lifetimeUsd), lifetimeUsd: number(stats.lifetimeUsd),
     monthUsd: number(stats.monthUsd), estimatedMonthlyUsd: 0,
     lastSyncedAt: tracker.balanceSyncedAt || tracker.lastSyncedAt || null,
-    assets: [{ id: "rollercoin-trx-balance", asset: "TRX",
-      strategy: "RollerCoin current wallet", balance,
-      quantity: trxBalance, price: trxPrice, apy: 0 }],
+    assets,
   };
 }
 

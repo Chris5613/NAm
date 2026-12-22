@@ -9,6 +9,7 @@ from math import isfinite
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .rollercoin_coins import extra_daily, total_wallet_value
 from .private_accounting import private_accounting_profile
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -207,7 +208,7 @@ def rollercoin_stats(tracker: dict, today: str, month: str) -> dict:
 
     price = numeric(tracker.get("lastTrxPrice"))
     current_trx = max(0.0, numeric(tracker.get("currentTrxBalance")))
-    current_usd = current_trx * price if price > 0 else 0.0
+    current_usd = total_wallet_value(tracker)
 
     wallet_today = obj(wallet_rows.get(today)) if today in wallet_rows else None
     if wallet_today is not None:
@@ -242,6 +243,12 @@ def rollercoin_stats(tracker: dict, today: str, month: str) -> dict:
         if tracked_lifetime_trx > 0 else price
     )
     lifetime_usd += private_accounting_profile()["rollercoinHistoricalTrx"] * reference_price
+    for day, usd in extra_daily(tracker).items():
+        lifetime_usd += usd
+        if day[:7] == month:
+            month_usd += usd
+        if day == today:
+            today_usd += usd
     return {
         "todayUsd": today_usd,
         "todayTrx": today_trx,

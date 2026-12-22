@@ -1,3 +1,4 @@
+import { ROLLERCOIN_COINS, selectedRollerCoin, updateRollerCoinCoinWallet } from "@/lib/rollerCoinCoins";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getCurrentMonthKey,
@@ -14,6 +15,9 @@ export function updateRollerCoinTracker(
   payload,
   nowIso = new Date().toISOString()
 ) {
+  if (payload?.currency && String(payload.currency).toUpperCase() !== "TRX") {
+    return updateRollerCoinCoinWallet(current, payload);
+  }
   const rows = Array.isArray(payload?.rows) ? payload.rows : [];
   const incomingBalanceTrx =
     payload?.current_balance_trx === null ||
@@ -194,7 +198,19 @@ export function useRollerCoinExtension() {
   );
   const [rollerCoinTo, setRollerCoinTo] = useState(getTodayKey);
 
+  const selectedCoin = selectedRollerCoin(rollerCoinTracker);
+  const selectRollerCoin = useCallback(coin => {
+    if (!ROLLERCOIN_COINS.includes(coin)) return;
+    setRollerCoinTracker(current => ({...current, selectedCoin:coin}));
+    setRollerCoinMessage("Waiting for " + coin + " wallet sync…");
+  }, []);
   const importRollerCoinPayload = useCallback(payload => {
+    if (payload?.currency && String(payload.currency).toUpperCase() !== "TRX") {
+      setRollerCoinTracker(current => updateRollerCoinTracker(current,payload));
+      setRollerCoinSyncing(false);
+      setRollerCoinMessage(payload.currency + " wallet synced.");
+      return;
+    }
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
     const incomingBalanceTrx =
       payload?.current_balance_trx === null ||
@@ -236,6 +252,7 @@ export function useRollerCoinExtension() {
       window.location.origin
     );
 
+    window.postMessage({ source:"rollercoin-app",type:"SELECT_COIN",coin:selectedCoin },window.location.origin);
     const now = Date.now();
     if (now - lastRollerCoinWalletRequestRef.current >= 600000) {
       lastRollerCoinWalletRequestRef.current = now;
@@ -244,7 +261,12 @@ export function useRollerCoinExtension() {
         window.location.origin
       );
     }
-  }, []);
+  }, [selectedCoin]);
+
+  const refreshRollerCoinWallet = useCallback(() => {
+    requestRollerCoinLatest();
+    window.postMessage({source:"rollercoin-app",type:"SELECT_COIN",coin:selectedCoin,force:true},window.location.origin);
+  },[requestRollerCoinLatest,selectedCoin]);
 
   const syncRollerCoinRange = useCallback(() => {
     if (!rollerCoinFrom || !rollerCoinTo) {
@@ -363,6 +385,8 @@ export function useRollerCoinExtension() {
 
   return {
     rollerCoinTracker,
+    selectRollerCoin,
+    refreshRollerCoinWallet,
     rollerCoinConnected,
     rollerCoinAuthenticated,
     rollerCoinOpen,
