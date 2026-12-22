@@ -538,12 +538,12 @@ function HoneygainSyncPanel({ snapshot }) {
       </p>
       {latest && (
         <div className="grid grid-cols-2 gap-3 text-xs">
-          <div>{latest.wallet === "honeygain" ? "Honeygain" : "JumpTask"} credits <strong className="block text-white">{Number(latest.jumpTaskBalanceCredits).toFixed(4)}</strong></div>
-          <div>Estimated USD equivalent <strong className="block text-white">{formatCurrency(snapshot?.balanceUsd)}</strong></div>
+          <div>{latest.evidenceLabel === "transferred-to-jumptask" ? "Cumulative JumpTask transfers (credits)" : latest.wallet === "honeygain" ? "Honeygain credits" : "JumpTask credits"} <strong className="block text-white">{Number(latest.jumpTaskBalanceCredits).toFixed(4)}</strong></div>
+          <div>Current tracked balance <strong className="block text-white">{formatCurrency(snapshot?.balanceUsd)}</strong></div>
           <div className="col-span-2 text-muted-foreground">Last reading: {latest.observedAt || "—"} (UTC) · {latest.evidenceLabel}</div>
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">Balance observation only, not verified income or a JumpTask wallet token valuation. This is not added to Financials or counted as separate Honeygain income.</p>
+      <p className="text-[11px] text-muted-foreground">Cumulative JumpTask transfers are excluded from the current balance. Only observed wallet balances are included; these are not added to Financials as separate income.</p>
     </div>
   );
 }

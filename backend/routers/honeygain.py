@@ -218,10 +218,13 @@ def combined_wallet_observation(jump, regular):
     if reconciled is not None:
         reconciled["lastCredits"] += 4179.74
         reconciled["reconciliationCredits"] = 4179.74
-    # The project balance represents both observed wallets, not the last
-    # wallet to sync. Keep the latest reading only for freshness metadata.
-    total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in latests.values())
-    total_usd = round(sum(float(row.get("balanceUsd") or 0) for row in latests.values()), 6)
+    # A lifetime transfer counter is earnings evidence, not spendable funds.
+    # Keep it in the raw observations and historical growth, but never add it
+    # to the current balance: JumpTask withdrawals do not reduce that counter.
+    balance_rows = [row for row in latests.values()
+                    if row.get("evidenceLabel") != "transferred-to-jumptask"]
+    total_credits = sum(float(row.get("jumpTaskBalanceCredits") or 0) for row in balance_rows)
+    total_usd = round(sum(float(row.get("balanceUsd") or 0) for row in balance_rows), 6)
     return {"latest": latest, "balanceCredits": total_credits,
             "balanceUsd": total_usd, "wallets": latests,
             "sourceOfCalculation": "backend-jumptask-observed-balance",
