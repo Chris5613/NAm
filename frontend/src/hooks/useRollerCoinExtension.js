@@ -199,16 +199,22 @@ export function useRollerCoinExtension() {
   const [rollerCoinTo, setRollerCoinTo] = useState(getTodayKey);
 
   const selectedCoin = selectedRollerCoin(rollerCoinTracker);
+  const selectedCoinRef = useRef(selectedCoin);
+  const extensionSelectionRef = useRef(false);
   const selectRollerCoin = useCallback(coin => {
     if (!ROLLERCOIN_COINS.includes(coin)) return;
+    selectedCoinRef.current = coin;
     setRollerCoinTracker(current => ({...current, selectedCoin:coin}));
     setRollerCoinMessage("Waiting for " + coin + " wallet sync…");
+    window.postMessage({source:"rollercoin-app",type:"SELECT_COIN",coin},window.location.origin);
   }, []);
   const importRollerCoinPayload = useCallback(payload => {
     if (payload?.currency && String(payload.currency).toUpperCase() !== "TRX") {
       setRollerCoinTracker(current => updateRollerCoinTracker(current,payload));
-      setRollerCoinSyncing(false);
-      setRollerCoinMessage(payload.currency + " wallet synced.");
+      if (String(payload.currency).toUpperCase() === selectedCoinRef.current) {
+        setRollerCoinSyncing(false);
+        setRollerCoinMessage(payload.currency + " wallet synced.");
+      }
       return;
     }
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
@@ -221,6 +227,7 @@ export function useRollerCoinExtension() {
       Number.isFinite(incomingBalanceTrx) && incomingBalanceTrx >= 0;
 
     if (!rows.length && !hasLiveBalance) {
+      if(selectedCoinRef.current !== "TRX") return;
       setRollerCoinSyncing(false);
       setRollerCoinMessage(
         "RollerCoin returned no earnings or live TRX balance."
@@ -233,6 +240,7 @@ export function useRollerCoinExtension() {
       updateRollerCoinTracker(current, payload)
     );
 
+    if(selectedCoinRef.current !== "TRX") return;
     setRollerCoinSyncing(false);
     setRollerCoinMessage(
       trxPrice > 0
@@ -252,7 +260,6 @@ export function useRollerCoinExtension() {
       window.location.origin
     );
 
-    window.postMessage({ source:"rollercoin-app",type:"SELECT_COIN",coin:selectedCoin },window.location.origin);
     const now = Date.now();
     if (now - lastRollerCoinWalletRequestRef.current >= 600000) {
       lastRollerCoinWalletRequestRef.current = now;
@@ -261,12 +268,17 @@ export function useRollerCoinExtension() {
         window.location.origin
       );
     }
-  }, [selectedCoin]);
+  }, []);
 
   const refreshRollerCoinWallet = useCallback(() => {
     requestRollerCoinLatest();
-    window.postMessage({source:"rollercoin-app",type:"SELECT_COIN",coin:selectedCoin,force:true},window.location.origin);
-  },[requestRollerCoinLatest,selectedCoin]);
+    setRollerCoinMessage("Refreshing selected wallet…");
+    if(extensionSelectionRef.current) {
+      window.postMessage({source:"rollercoin-app",type:"SYNC_SELECTED_COIN"},window.location.origin);
+    } else {
+      window.postMessage({source:"rollercoin-app",type:"SELECT_COIN",coin:selectedCoinRef.current,force:true},window.location.origin);
+    }
+  },[requestRollerCoinLatest]);
 
   const syncRollerCoinRange = useCallback(() => {
     if (!rollerCoinFrom || !rollerCoinTo) {
@@ -321,6 +333,19 @@ export function useRollerCoinExtension() {
         return;
       }
 
+      if (data.type === "ROLLERCOIN_SELECTION") {
+        const coin = String(data.payload?.coin || "").toUpperCase();
+        if(!ROLLERCOIN_COINS.includes(coin)) return;
+        extensionSelectionRef.current = true;
+        setRollerCoinConnected(true);
+        if(selectedCoinRef.current !== coin) {
+          selectedCoinRef.current = coin;
+          setRollerCoinMessage("Tracking " + coin + " from extension.");
+          setRollerCoinTracker(current => ({...current,selectedCoin:coin}));
+        }
+        return;
+      }
+
       if (data.type === "ROLLERCOIN_STATUS") {
         setRollerCoinConnected(true);
         setRollerCoinAuthenticated(Boolean(data.payload?.authenticated));
@@ -347,7 +372,7 @@ export function useRollerCoinExtension() {
       ) {
         setRollerCoinConnected(true);
         setRollerCoinSyncing(false);
-        setRollerCoinMessage(data.error || "RollerCoin sync failed.");
+        if(!data.coin || data.coin === selectedCoinRef.current) setRollerCoinMessage(data.error || "RollerCoin sync failed.");
       }
     };
 
