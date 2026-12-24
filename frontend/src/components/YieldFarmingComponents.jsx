@@ -1,4 +1,4 @@
-import { ROLLERCOIN_COINS, selectedRollerCoin, rollerCoinWallet, rollerCoinWalletValue } from "@/lib/rollerCoinCoins";
+import { ROLLERCOIN_COINS, trackedRollerCoins, rollerCoinWallet, rollerCoinWalletValue, rollerCoinTotalWalletValue } from "@/lib/rollerCoinCoins";
 // Passive Income project cards, editors, and monthly-detail views.
 // Preserves existing visuals and callbacks from the original page.
 import { useEffect, useState } from "react";
@@ -1046,7 +1046,6 @@ function SaladProjectCard({
 
 function RollerCoinProjectCard({
   tracker,
-  onSelectCoin,
   stats,
   connected,
   authenticated,
@@ -1072,14 +1071,14 @@ function RollerCoinProjectCard({
   ] = useState(false);
 
 
-  const coin = selectedRollerCoin(tracker);
-  const wallet = rollerCoinWallet(tracker,coin);
-  const selectedValue = rollerCoinWalletValue(tracker,coin);
-  const formattedBalance = wallet.balance == null ? "Awaiting sync" : Number(wallet.balance).toLocaleString("en-US",{maximumFractionDigits:8})+" "+coin;
-  const observedToday = Number(coin === "TRX" ? Math.max(0, todayUsd - Object.values(tracker?.coinWallets || {}).reduce((sum,w)=>sum+(Number(w?.daily?.[getTodayKey()]?.usd)||0),0)) : wallet.daily?.[getTodayKey()]?.usd || 0);
-  const dailyIncome = Number.isFinite(observedToday)
-    ? Math.max(0, observedToday)
-    : 0;
+  const tracked = trackedRollerCoins(tracker);
+  const saved = ROLLERCOIN_COINS.filter(coin => {
+    const wallet = rollerCoinWallet(tracker, coin);
+    return tracked.includes(coin) || (wallet.balance != null && (wallet.syncedAt || Number(wallet.balance) > 0));
+  });
+  const total = rollerCoinTotalWalletValue(tracker);
+  const hasValue = saved.some(coin => rollerCoinWalletValue(tracker, coin) != null);
+  const dailyIncome = Math.max(0, Number(todayUsd) || 0);
 
 const monthlyIncome =
   dailyIncome * 30.4375;
@@ -1121,10 +1120,10 @@ return (
                 ● {connected ? "Online" : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums"><span className="text-[14px] font-semibold">{selectedValue == null ? "—" : formatCurrency(selectedValue)}</span><span className="text-[10px] text-muted-foreground">{formattedBalance}</span></div>
-            {(!wallet.syncedAt || Date.now() - Date.parse(wallet.syncedAt) > 2 * 60 * 60 * 1000) && (
-              <div className="mt-0.5 text-[10px] text-amber-300">Wallet reading stale · balance may be cached</div>
-            )}
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
+              <span className="text-[14px] font-semibold">{hasValue ? formatCurrency(total) : "—"}</span>
+              <span className="text-[10px] text-muted-foreground">{tracked.length} tracked · {tracked.join(", ") || "None"}</span>
+            </div>
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${expanded ? "rotate-90" : ""}`}/>
         </div>
@@ -1133,18 +1132,22 @@ return (
     {expanded && (
         <ProjectDetailsModal title={"RollerCoin"} onClose={() => setExpanded(false)} onDeactivate={onDeactivate} projections={{ daily: dailyIncome, monthly: monthlyIncome, yearly: yearlyIncome }}>
       <div className="border-t border-border/40 px-5 py-4 space-y-3">
-        <label className="flex items-center justify-between gap-3 text-sm font-medium">
-          Mining coin
-          <select aria-label="Mining coin" value={coin} onChange={e=>onSelectCoin(e.target.value)} className="rounded-lg border border-border bg-[#13181e] px-3 py-2 text-sm">
-            {ROLLERCOIN_COINS.map(symbol=><option key={symbol} value={symbol}>{symbol}</option>)}
-          </select>
-        </label>
-        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Wallet balance</span><span>{formattedBalance}</span></div>
-        <div className="flex justify-between text-sm"><span className="text-muted-foreground">USD value</span><span>{selectedValue == null ? "Awaiting sync / price" : formatCurrency(selectedValue)}</span></div>
-        {selectedValue == null && <p className="text-xs text-muted-foreground">{wallet.balance == null ? `Waiting for a confirmed ${coin} balance. Update the extension and open the wallet if needed.` : `No USD quote available for ${coin}.`}</p>}
+        <div className="flex justify-between text-sm font-semibold"><span>Combined wallet value</span><span>{hasValue ? formatCurrency(total) : "Awaiting sync"}</span></div>
+        <div className="space-y-2">
+          {saved.map(coin => {
+            const wallet = rollerCoinWallet(tracker, coin);
+            const value = rollerCoinWalletValue(tracker, coin);
+            const active = tracked.includes(coin);
+            const stale = !wallet.syncedAt || Date.now() - Date.parse(wallet.syncedAt) > 20 * 60 * 1000;
+            return <div key={coin} className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-3 py-2 text-sm">
+              <div><div className="font-medium">{coin}</div><div className={`text-[10px] ${active && !stale ? "text-emerald-400" : "text-muted-foreground"}`}>{active ? (stale ? "Tracking · awaiting fresh sync" : "Tracking") : "Cached · not tracked"}</div></div>
+              <div className="text-right tabular-nums"><div>{wallet.balance == null ? "Awaiting sync" : Number(wallet.balance).toLocaleString("en-US", {maximumFractionDigits:12}) + " " + coin}</div><div className="text-xs text-muted-foreground">{value == null ? "USD unavailable" : formatCurrency(value)}</div></div>
+            </div>;
+          })}
+        </div>
         {message && <p className="text-xs text-muted-foreground">{message}</p>}
-        <button type="button" className="text-xs text-sky-400" onClick={onRefresh}>Refresh wallet</button>
-        <p className="text-[11px] text-muted-foreground">Changes tracking only. Set mining power on RollerCoin itself.</p>
+        <button type="button" className="text-xs text-sky-400" onClick={onRefresh}>Refresh tracked wallets</button>
+        <p className="text-[11px] text-muted-foreground">Choose tracked coins in the RollerCoin extension. Unchecked coins retain their last saved balances in the total; wallets without a USD quote are excluded. Historical earnings are preserved.</p>
       </div>
       <div className="border-t border-border/40 px-5 py-4">
         <ProjectPaybackEditor

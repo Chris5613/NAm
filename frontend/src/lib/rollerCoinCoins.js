@@ -1,5 +1,10 @@
 export const ROLLERCOIN_COINS = ["TRX","BNB","BTC","ETH","LTC","DOGE","XRP","SOL","ALGO","USDT","POL","MATIC","TON","TRUMP","RLT","RST","HMT"];
 export const selectedRollerCoin = tracker => ROLLERCOIN_COINS.includes(tracker?.selectedCoin) ? tracker.selectedCoin : "TRX";
+export function trackedRollerCoins(tracker) {
+  return Array.isArray(tracker?.trackedCoins)
+    ? ROLLERCOIN_COINS.filter(coin => tracker.trackedCoins.includes(coin))
+    : [selectedRollerCoin(tracker)];
+}
 export function rollerCoinWallet(tracker, coin = selectedRollerCoin(tracker)) {
   if (coin === "TRX") return { balance: tracker?.currentTrxBalance, price: tracker?.lastTrxPrice, syncedAt: tracker?.balanceSyncedAt || tracker?.lastSyncedAt };
   return tracker?.coinWallets?.[coin] || {};
