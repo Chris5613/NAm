@@ -368,3 +368,19 @@ test("late provider refresh cannot leak data into a signed-out account", async (
   await pending;
   expect(remoteStorage.getItem(key)).toBeNull();
 });
+
+test("RollerCoin checklist survives hydration and refresh separately from wallet data", async () => {
+  const selection = "rollercoin_tracked_coins_v1";
+  const wallet = "project_income_rollercoin_tracker_v2";
+  remoteStorage.setItem(selection, JSON.stringify(["BNB", "BTC", "XRP"]));
+  remoteStorage.setItem(wallet, JSON.stringify({coinWallets: {BNB: {balance: 2}}}));
+  await flushPendingWrites();
+  expect(settingsApi.patch).toHaveBeenCalledWith(selection, null, ["BNB", "BTC", "XRP"]);
+  resetStore();
+  settingsApi.all.mockResolvedValue({[selection]: ["BNB", "BTC", "XRP"]});
+  await hydrate();
+  expect(JSON.parse(remoteStorage.getItem(selection))).toEqual(["BNB", "BTC", "XRP"]);
+  settingsApi.get.mockImplementation(async key => key === selection ? [] : null);
+  await refreshLiveSettings();
+  expect(JSON.parse(remoteStorage.getItem(selection))).toEqual([]);
+});

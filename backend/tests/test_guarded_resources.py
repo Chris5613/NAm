@@ -102,6 +102,31 @@ class GuardedResourceTests(unittest.TestCase):
             Setting.key == "yield_monthly_snapshots_v1")).value
         self.assertEqual(committed, result["value"])
 
+    def test_rollercoin_selection_is_independent_of_wallet_updates(self):
+        key = "rollercoin_tracked_coins_v1"
+        wallet_key = "project_income_rollercoin_tracker_v2"
+        wallet = {"walletDaily": {"2026-12-24": {"usd": 1.25}},
+                  "coinWallets": {"BNB": {"balance": 1}}}
+        self.db.add(Setting(user_id=1, key=wallet_key, value=wallet))
+        self.db.commit()
+        saved = asyncio.run(patch_setting(key, {"before": None,
+            "after": ["XRP", "BNB", "BTC", "BNB"]}, self.user, self.db))
+        self.assertEqual(saved["value"], ["BNB", "BTC", "XRP"])
+        updated_wallet = {**wallet, "coinWallets": {"BNB": {"balance": 2}}}
+        asyncio.run(patch_setting(wallet_key, {"before": wallet,
+            "after": updated_wallet}, self.user, self.db))
+        self.assertEqual(self.db.scalar(select(Setting).where(Setting.key == key)).value,
+                         ["BNB", "BTC", "XRP"])
+        empty = asyncio.run(patch_setting(key, {"before": saved["value"], "after": []},
+                                           self.user, self.db))
+        self.assertEqual(empty["value"], [])
+        self.assertEqual(self.db.scalar(select(Setting).where(Setting.key == wallet_key)).value,
+                         updated_wallet)
+        with self.assertRaises(HTTPException) as invalid:
+            asyncio.run(patch_setting(key, {"before": [], "after": ["INVALID"]},
+                                      self.user, self.db))
+        self.assertEqual(invalid.exception.status_code, 422)
+
     def test_setting_cas_and_legacy_rejection(self):
         first = {"days": {"2026-10-30": {"a": 1}}}
         asyncio.run(patch_setting("yield_daily_earnings_by_source_v2", {"before": None, "after": first}, self.user, self.db))

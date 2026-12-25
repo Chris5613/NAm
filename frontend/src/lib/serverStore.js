@@ -37,6 +37,7 @@ const liveSettingKeys = [
   "project_income_kryptex_tracker_v1",
   "project_income_salad_tracker_v1",
   "project_income_rollercoin_tracker_v2",
+  "rollercoin_tracked_coins_v1",
   "project_income_unetwork_tracker_v1",
   "yield_loopscale_position_history_v1",
   "yield_monthly_snapshots_v1",

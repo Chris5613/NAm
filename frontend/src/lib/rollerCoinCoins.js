@@ -1,4 +1,13 @@
 export const ROLLERCOIN_COINS = ["TRX","BNB","BTC","ETH","LTC","DOGE","XRP","SOL","ALGO","USDT","POL","MATIC","TON","TRUMP","RLT","RST","HMT"];
+export const ROLLERCOIN_SELECTION_KEY = "rollercoin_tracked_coins_v1";
+export function readRollerCoinSelection(raw) {
+  try {
+    const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(value) ? ROLLERCOIN_COINS.filter(coin => value.includes(coin)) : null;
+  } catch {
+    return null;
+  }
+}
 export const selectedRollerCoin = tracker => ROLLERCOIN_COINS.includes(tracker?.selectedCoin) ? tracker.selectedCoin : "TRX";
 export function trackedRollerCoins(tracker) {
   return Array.isArray(tracker?.trackedCoins)

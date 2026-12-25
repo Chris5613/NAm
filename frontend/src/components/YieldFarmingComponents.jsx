@@ -1046,6 +1046,7 @@ function SaladProjectCard({
 
 function RollerCoinProjectCard({
   tracker,
+  trackedCoins,
   stats,
   connected,
   authenticated,
@@ -1071,7 +1072,7 @@ function RollerCoinProjectCard({
   ] = useState(false);
 
 
-  const tracked = trackedRollerCoins(tracker);
+  const tracked = trackedCoins ?? trackedRollerCoins(tracker);
   const total = tracked.reduce((sum, coin) => sum + (rollerCoinWalletValue(tracker, coin) || 0), 0);
   const hasValue = tracked.some(coin => rollerCoinWalletValue(tracker, coin) != null);
   const dailyIncome = Math.max(0, Number(todayUsd) || 0);

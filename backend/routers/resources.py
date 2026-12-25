@@ -18,6 +18,7 @@ from ..models import Setting, User, Project, Asset, Wallet
 from ..project_writes import plan_project_changes, ProjectConflict
 from ..server_owned_settings import is_server_owned_setting
 from ..kryptex_setting_guard import merge_legacy_kryptex_setting
+from ..rollercoin_coins import TRACKED_COINS_KEY, normalize_tracked_coins
 from ..monthly_snapshot_guard import guard_monthly_snapshots
 from ..journal_guard import guard_journal_write
 from ..legacy_income_reconciliation import confirmed_november_sources
@@ -296,6 +297,11 @@ async def patch_setting(key: str, payload: dict[str, Any], user: User = Depends(
     if current != payload["before"] and current != payload["after"]:
         raise HTTPException(409, "Setting changed in another session. No changes were applied.")
     after = payload["after"]
+    if key == TRACKED_COINS_KEY:
+        try:
+            after = normalize_tracked_coins(after)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if key == "financials_month_closes_v1":
         try:
             after = protect_closed_financial_months(current, after)

@@ -1,4 +1,5 @@
-import { ROLLERCOIN_COINS, trackedRollerCoins, updateRollerCoinCoinWallet } from "@/lib/rollerCoinCoins";
+import { ROLLERCOIN_COINS, trackedRollerCoins, readRollerCoinSelection, ROLLERCOIN_SELECTION_KEY, updateRollerCoinCoinWallet } from "@/lib/rollerCoinCoins";
+import { remoteStorage, subscribe } from "@/lib/serverStore";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getCurrentMonthKey,
@@ -198,7 +199,24 @@ export function useRollerCoinExtension() {
   );
   const [rollerCoinTo, setRollerCoinTo] = useState(getTodayKey);
 
-  const trackedCoinsRef = useRef(trackedRollerCoins(rollerCoinTracker));
+  const [rollerCoinTrackedCoins, setRollerCoinTrackedCoins] = useState(() =>
+    readRollerCoinSelection(remoteStorage.getItem(ROLLERCOIN_SELECTION_KEY)) ?? trackedRollerCoins(rollerCoinTracker)
+  );
+  const trackedCoinsRef = useRef(rollerCoinTrackedCoins);
+  // The checklist is a separate, account-scoped backend setting. Wallet
+  // snapshots and other devices never overwrite it as part of earnings saves.
+  useEffect(() => {
+    const readSavedSelection = key => {
+      if (key !== null && key !== ROLLERCOIN_SELECTION_KEY) return;
+      const coins = readRollerCoinSelection(remoteStorage.getItem(ROLLERCOIN_SELECTION_KEY));
+      if (coins === null || trackedCoinsRef.current.join(",") === coins.join(",")) return;
+      trackedCoinsRef.current = coins;
+      setRollerCoinTrackedCoins(coins);
+    };
+    const unsubscribe = subscribe(readSavedSelection);
+    readSavedSelection(ROLLERCOIN_SELECTION_KEY);
+    return unsubscribe;
+  }, []);
   const extensionSelectionRef = useRef(false);
   const importRollerCoinPayload = useCallback(payload => {
     if (payload?.currency && String(payload.currency).toUpperCase() !== "TRX") {
@@ -333,10 +351,10 @@ export function useRollerCoinExtension() {
           trackedCoinsRef.current = coins;
           setRollerCoinMessage(coins.length ? "Tracking " + coins.join(", ") + " from extension." : "No coins selected in extension.");
         }
-        setRollerCoinTracker(current => {
-          if (Array.isArray(current?.trackedCoins) && current.trackedCoins.join(",") === coins.join(",")) return current;
-          return {...current, trackedCoins:coins, selectedCoin:coins[0] || current?.selectedCoin || "TRX"};
-        });
+        setRollerCoinTrackedCoins(current => current.join(",") === coins.join(",") ? current : coins);
+        // Persist only a confirmed extension selection (including no coins).
+        // No extension on mobile means no preference write from mobile.
+        remoteStorage.setItem(ROLLERCOIN_SELECTION_KEY, JSON.stringify(coins));
         return;
       }
 
@@ -414,6 +432,7 @@ export function useRollerCoinExtension() {
 
   return {
     rollerCoinTracker,
+    rollerCoinTrackedCoins,
     refreshRollerCoinWallet,
     rollerCoinConnected,
     rollerCoinAuthenticated,

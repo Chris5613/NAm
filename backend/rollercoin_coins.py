@@ -1,6 +1,18 @@
 """Multi-coin wallet values and historical USD earnings."""
 from math import isfinite
 
+TRACKED_COINS_KEY = "rollercoin_tracked_coins_v1"
+TRACKABLE_COINS = ("TRX", "BNB", "BTC", "ETH", "LTC", "DOGE", "XRP", "SOL", "ALGO", "USDT", "POL", "MATIC", "TON", "TRUMP", "RLT", "RST", "HMT")
+
+def normalize_tracked_coins(value):
+    """Allow an empty checklist and reject invalid currency identifiers."""
+    if not isinstance(value, list) or any(
+        not isinstance(coin, str) or coin not in TRACKABLE_COINS for coin in value
+    ):
+        raise ValueError("Expected a list of supported RollerCoin currency symbols.")
+    return [coin for coin in TRACKABLE_COINS if coin in value]
+
+
 def num(value):
     try:
         x = float(value)
