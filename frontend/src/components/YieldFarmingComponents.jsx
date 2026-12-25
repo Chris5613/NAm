@@ -1,4 +1,4 @@
-import { ROLLERCOIN_COINS, trackedRollerCoins, rollerCoinWallet, rollerCoinWalletValue, rollerCoinTotalWalletValue } from "@/lib/rollerCoinCoins";
+import { trackedRollerCoins, rollerCoinWallet, rollerCoinWalletValue } from "@/lib/rollerCoinCoins";
 // Passive Income project cards, editors, and monthly-detail views.
 // Preserves existing visuals and callbacks from the original page.
 import { useEffect, useState } from "react";
@@ -1072,12 +1072,8 @@ function RollerCoinProjectCard({
 
 
   const tracked = trackedRollerCoins(tracker);
-  const saved = ROLLERCOIN_COINS.filter(coin => {
-    const wallet = rollerCoinWallet(tracker, coin);
-    return tracked.includes(coin) || (wallet.balance != null && (wallet.syncedAt || Number(wallet.balance) > 0));
-  });
-  const total = rollerCoinTotalWalletValue(tracker);
-  const hasValue = saved.some(coin => rollerCoinWalletValue(tracker, coin) != null);
+  const total = tracked.reduce((sum, coin) => sum + (rollerCoinWalletValue(tracker, coin) || 0), 0);
+  const hasValue = tracked.some(coin => rollerCoinWalletValue(tracker, coin) != null);
   const dailyIncome = Math.max(0, Number(todayUsd) || 0);
 
 const monthlyIncome =
@@ -1132,22 +1128,22 @@ return (
     {expanded && (
         <ProjectDetailsModal title={"RollerCoin"} onClose={() => setExpanded(false)} onDeactivate={onDeactivate} projections={{ daily: dailyIncome, monthly: monthlyIncome, yearly: yearlyIncome }}>
       <div className="border-t border-border/40 px-5 py-4 space-y-3">
-        <div className="flex justify-between text-sm font-semibold"><span>Combined wallet value</span><span>{hasValue ? formatCurrency(total) : "Awaiting sync"}</span></div>
+        <div className="flex justify-between text-sm font-semibold"><span>Tracked wallet value</span><span>{hasValue ? formatCurrency(total) : tracked.length ? "Awaiting sync" : "—"}</span></div>
         <div className="space-y-2">
-          {saved.map(coin => {
+          {tracked.map(coin => {
             const wallet = rollerCoinWallet(tracker, coin);
             const value = rollerCoinWalletValue(tracker, coin);
-            const active = tracked.includes(coin);
             const stale = !wallet.syncedAt || Date.now() - Date.parse(wallet.syncedAt) > 20 * 60 * 1000;
             return <div key={coin} className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-3 py-2 text-sm">
-              <div><div className="font-medium">{coin}</div><div className={`text-[10px] ${active && !stale ? "text-emerald-400" : "text-muted-foreground"}`}>{active ? (stale ? "Tracking · awaiting fresh sync" : "Tracking") : "Cached · not tracked"}</div></div>
+              <div><div className="font-medium">{coin}</div><div className={`text-[10px] ${!stale ? "text-emerald-400" : "text-muted-foreground"}`}>{stale ? "Tracking · awaiting fresh sync" : "Tracking"}</div></div>
               <div className="text-right tabular-nums"><div>{wallet.balance == null ? "Awaiting sync" : Number(wallet.balance).toLocaleString("en-US", {maximumFractionDigits:12}) + " " + coin}</div><div className="text-xs text-muted-foreground">{value == null ? "USD unavailable" : formatCurrency(value)}</div></div>
             </div>;
           })}
         </div>
+        {!tracked.length && <p className="text-xs text-muted-foreground">No coins selected. Choose coins in the extension.</p>}
         {message && <p className="text-xs text-muted-foreground">{message}</p>}
         <button type="button" className="text-xs text-sky-400" onClick={onRefresh}>Refresh tracked wallets</button>
-        <p className="text-[11px] text-muted-foreground">Choose tracked coins in the RollerCoin extension. Unchecked coins retain their last saved balances in the total; wallets without a USD quote are excluded. Historical earnings are preserved.</p>
+        <p className="text-[11px] text-muted-foreground">Choose tracked coins in the RollerCoin extension. The balance sheet still includes all saved wallets with USD prices. Historical earnings are preserved.</p>
       </div>
       <div className="border-t border-border/40 px-5 py-4">
         <ProjectPaybackEditor
