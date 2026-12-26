@@ -247,7 +247,7 @@ def neb_journal_activity(entries):
 
 def build_statement_rows(base_rows, ledger_entries, cash_opening=None,
                          payable_opening=None, neb_opening_adjustment=0):
-    """Apply ledger movements to Cash, AP, NEB and Honeygain assets.
+    """Apply ledger movements to Cash, AP and NEB assets.
 
     Only explicit NEB postings adjust its observed base valuation. Automatic
     mining accruals are already reflected in the provider observations.
@@ -314,19 +314,9 @@ def build_statement_rows(base_rows, ledger_entries, cash_opening=None,
             neb["end"] = cents(end + opening_adjustment + neb_delta)
         if neb_delta:
             neb["journalChange"] = neb_delta
-    # Honeygain's observed total includes cumulative JumpTask transfers;
-    # cash withdrawals from that total must be deducted in Financials only.
-    honeygain = next((row for row in rows if row.get("id") == "project:honeygain"), None)
-    if honeygain is not None:
-        delta = activity(
-            [entry for entry in entries_list(ledger_entries)
-             if isinstance(entry, dict) and not entry.get("automatic")],
-            "balance:asset:project:honeygain",
-        )
-        end = maybe_number(honeygain.get("end"))
-        if end is not None and delta:
-            honeygain["end"] = cents(end + delta)
-            honeygain["journalChange"] = delta
+    # Honeygain now reports only spendable wallet balances; cumulative
+    # JumpTask transfers are excluded upstream. Journal withdrawals remain
+    # cash/fee movements and must not be deducted again from observed assets.
     return rows
 
 

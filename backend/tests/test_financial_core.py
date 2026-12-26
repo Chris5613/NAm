@@ -3,6 +3,7 @@ import unittest
 from backend.financial_core import (
     compute_profit, classify_cash_flows, split_revenue, equipment_schedule,
     calculate_net_worth, sum_business_rows, evaluate_statement, activity,
+    build_statement_rows,
 )
 
 
@@ -28,6 +29,23 @@ class FinancialCoreTests(unittest.TestCase):
         self.assertEqual(profit["revenue"], 0)
         self.assertEqual(profit["profit"], 0)
         self.assertEqual(classify_cash_flows([transfer])["totals"]["transfers"], 500)
+
+    def test_honeygain_spendable_balance_is_not_reduced_by_withdrawals_again(self):
+        balance = {"id": "project:honeygain", "name": "Honeygain",
+                   "category": "digital", "start": 3.59469, "end": 19.60492}
+        entries = [
+            {"lines": [{"account": "cash", "debit": 6.50},
+                       {"account": "balance:asset:project:honeygain", "credit": 6.50}]},
+            {"lines": [{"account": "cash", "debit": 18.50},
+                       {"account": "fees", "debit": 0.43},
+                       {"account": "balance:asset:project:honeygain", "credit": 18.93}]},
+        ]
+        rows = build_statement_rows([balance], entries, cash_opening=0)
+        self.assertEqual(rows[0]["end"], 19.60492)
+        self.assertEqual(rows[0]["start"], 3.59469)
+        self.assertEqual(next(r for r in rows if r["id"] == "ledger:cash")["end"], 25)
+        self.assertEqual(activity(entries, "fees"), 0.43)
+        self.assertIsNone(build_statement_rows([{**balance, "end": None}], entries)[0]["end"])
 
     def test_income_expense_depreciation_and_saved_expense_overlap(self):
         ledger = [
