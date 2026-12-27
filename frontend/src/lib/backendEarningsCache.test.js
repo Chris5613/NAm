@@ -284,3 +284,41 @@ test("weekly sources outside the displayed month are retained from the backend",
   expect(result.weekDays[0].sources).toEqual({Kryptex:4.5});
   expect(result.weekDays[6].sources).toEqual({});
 });
+
+
+test("Grass and PokeIdle observations survive both dashboard validation and cache round-trip", () => {
+  const data = backend(), storage = store(), stamp = "2026-11-14T15:42:00Z";
+  data.projectObservations = {
+    grass: {lastSyncedAt:stamp, uptimeSeconds:506760, uptimePoints:30270.4, networkPoints:954.9871,
+      networks:[{name:"Home",status:"Online",score:"100%",uptimeSeconds:500,secret:"exclude"}], daily:{secret:"exclude"}},
+    pokeidle: {lastSyncedAt:stamp, gems:0,balanceUsd:0, walletHistorySeenAt:stamp,
+      salesGems:100,purchaseGems:120,depositGems:20,withdrawalGems:0,pvpRewardGems:0,
+      lifetimeEarnedUsd:.9,lifetimeNetUsd:-.18,walletUnparsedRows:2,walletRows:{secret:"exclude"}},
+  };
+  const saved = writeBackendEarningsCache(7,"2026-11",data,storage);
+  const cached = readBackendEarningsCache(7,"2026-11","2026-11-14",storage).data;
+  expect(cached.projectObservations).toEqual(saved.data.projectObservations);
+  expect(cached.projectObservations.grass.uptimeSeconds).toBe(506760);
+  expect(cached.projectObservations.grass.uptimePoints).toBe(30270.4);
+  expect(cached.projectObservations.grass.networkPoints).toBe(954.9871);
+  expect(cached.projectObservations.grass.networks[0].secret).toBeUndefined();
+  expect(cached.projectObservations.grass.daily).toBeUndefined();
+  expect(cached.projectObservations.pokeidle.gems).toBe(0);
+  expect(cached.projectObservations.pokeidle.balanceUsd).toBe(0);
+  expect(cached.projectObservations.pokeidle.lifetimeNetUsd).toBe(-.18);
+  expect(cached.projectObservations.pokeidle.walletRows).toBeUndefined();
+  expect(cached.projectObservations.pokeidle.walletHistorySeenAt).toBe(stamp);
+  expect(cached.todayTotalUsd).toBe(5.81);
+  expect(cached.todaySources.PokeIdle).toBeUndefined();
+  expect(cached.todaySources.Grass).toBeUndefined();
+});
+
+test("invalid or absent reward observations do not become zero or invalidate the earnings snapshot", () => {
+  const data = backend();
+  data.projectObservations = {grass:{lastSyncedAt:"invalid",uptimeSeconds:1,uptimePoints:0,networkPoints:0},
+    pokeidle:{lastSyncedAt:"2026-11-14T15:42:00Z",gems:-1,balanceUsd:0}};
+  const checked = validateBackendEarningsSnapshot(data,"2026-11","2026-11-14");
+  expect(checked.projectObservations.grass).toBeNull();
+  expect(checked.projectObservations.pokeidle).toBeNull();
+  expect(checked.monthTotalUsd).toBe(5.81);
+});

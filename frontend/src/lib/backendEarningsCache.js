@@ -213,6 +213,37 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   const honeygain = observations.honeygain;
   const validStamp = stamp => typeof stamp === "string" &&
     Number.isFinite(Date.parse(stamp));
+  const nonnegative = value => typeof value === "number" &&
+    Number.isFinite(value) && value >= 0 ? value : null;
+  const textField = value => typeof value === "string" ? value.slice(0, 120) : "";
+  const grass = observations.grass;
+  const pokeidle = observations.pokeidle;
+  const grassObservation = validStamp(grass?.lastSyncedAt) &&
+    [grass.uptimeSeconds, grass.uptimePoints, grass.networkPoints].every(
+      value => nonnegative(value) !== null)
+    ? {lastSyncedAt: grass.lastSyncedAt, uptimeSeconds: grass.uptimeSeconds,
+        uptimePoints: grass.uptimePoints, networkPoints: grass.networkPoints,
+        networks: Array.isArray(grass.networks) ? grass.networks.slice(0, 100)
+          .filter(row => row && typeof row === "object" && !Array.isArray(row))
+          .map(row => ({name: textField(row.name), status: textField(row.status),
+            score: textField(row.score), uptimeSeconds: nonnegative(row.uptimeSeconds)})) : []}
+    : null;
+  const pokeidleObservation = validStamp(pokeidle?.lastSyncedAt) &&
+    nonnegative(pokeidle.gems) !== null && Number.isInteger(pokeidle.gems) &&
+    nonnegative(pokeidle.balanceUsd) !== null
+    ? {lastSyncedAt: pokeidle.lastSyncedAt, gems: pokeidle.gems,
+        balanceUsd: pokeidle.balanceUsd,
+        salesGems: nonnegative(pokeidle.salesGems),
+        purchaseGems: nonnegative(pokeidle.purchaseGems),
+        depositGems: nonnegative(pokeidle.depositGems),
+        withdrawalGems: nonnegative(pokeidle.withdrawalGems),
+        pvpRewardGems: nonnegative(pokeidle.pvpRewardGems),
+        lifetimeEarnedUsd: nonnegative(pokeidle.lifetimeEarnedUsd),
+        lifetimeNetUsd: typeof pokeidle.lifetimeNetUsd === "number" &&
+          Number.isFinite(pokeidle.lifetimeNetUsd) ? pokeidle.lifetimeNetUsd : null,
+        walletHistorySeenAt: validStamp(pokeidle.walletHistorySeenAt) ? pokeidle.walletHistorySeenAt : null,
+        walletUnparsedRows: nonnegative(pokeidle.walletUnparsedRows)}
+    : null;
   const nebTodayUsd = observations.neb?.todayUsd;
   const rentalPeriod = period => {
     const nebUsd = period?.nebUsd ?? null;
@@ -221,6 +252,7 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
       kryptexPrlUsd: validValue(kryptexPrlUsd) ? kryptexPrlUsd : null};
   };
   const projectObservations = {
+    grass: grassObservation, pokeidle: pokeidleObservation,
     neb: Number.isFinite(nebTodayUsd) && nebTodayUsd >= 0
       ? {todayUsd: nebTodayUsd} : null,
     acurast: Number.isFinite(acurast?.balanceAcu) && acurast.balanceAcu >= 0 &&

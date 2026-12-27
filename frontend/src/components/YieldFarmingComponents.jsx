@@ -662,7 +662,10 @@ function ProjectCard({
     normalizedPlatform ===
       "loopscale";
   const isManualRewardProject = ["grass", "pokeidle"].includes(normalizedPlatform);
-  const rewardFresh = rewardSnapshot?.lastSyncedAt && Date.now() - Date.parse(rewardSnapshot.lastSyncedAt) < 15 * 60 * 1000;
+  // Grass is intentionally observed only once daily; PokeIdle every five minutes.
+  const rewardAge = Date.now() - Date.parse(rewardSnapshot?.lastSyncedAt || "");
+  const rewardFresh = Number.isFinite(rewardAge) && rewardAge >= -30_000 &&
+    rewardAge < (normalizedPlatform === "grass" ? 26 * 60 : 15) * 60 * 1000;
   const honeygainLive = honeygainSnapshot;
   const honeygainLatest = honeygainLive?.latest;
 
@@ -695,11 +698,11 @@ function ProjectCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">{project.platform}</span>
-              <span className={`shrink-0 text-[9px] ${project.autoSynced || (normalizedPlatform === "honeygain" && honeygainLatest) ? "text-emerald-400" : "text-amber-300"}`}>
+              <span className={`shrink-0 text-[9px] ${project.autoSynced || (normalizedPlatform === "honeygain" && honeygainLatest) || (isManualRewardProject && rewardFresh) ? "text-emerald-400" : "text-amber-300"}`}>
                 ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? (rewardFresh ? "Synced" : rewardSnapshot ? "Stale" : "Awaiting sync") : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" && rewardSnapshot ? formatUptime(rewardSnapshot.uptimeSeconds) : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? formatUptime(rewardSnapshot?.uptimeSeconds) : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
