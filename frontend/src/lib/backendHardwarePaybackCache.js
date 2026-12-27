@@ -1,17 +1,12 @@
 /** Account-scoped short-lived preview of backend-owned device recovery. */
-/** Show backend forecast in days under one month, otherwise months. */
-export function formatEstimatedPaybackMonths(daysRemaining, remainingUsd) {
+/** Show the backend's remaining-day forecast without converting into months. */
+export function formatEstimatedPaybackDays(daysRemaining, remainingUsd) {
   if (typeof remainingUsd === "number" && Number.isFinite(remainingUsd) &&
       remainingUsd <= 0) return "Recovered";
   if (typeof daysRemaining !== "number" || !Number.isFinite(daysRemaining) ||
       daysRemaining < 0) return "—";
-  const daysPerMonth = 365.2425 / 12;
-  if (daysRemaining < daysPerMonth) {
-    const days = Math.ceil(daysRemaining);
-    return `${days} ${days === 1 ? "day" : "days"} left`;
-  }
-  const months = Math.round(daysRemaining / daysPerMonth * 10) / 10;
-  return `${months.toFixed(1)} months`;
+  const days = Math.ceil(daysRemaining);
+  return `${days} ${days === 1 ? "day" : "days"} left`;
 }
 
 export const HARDWARE_PREVIEW_TTL = 2 * 60 * 1000;

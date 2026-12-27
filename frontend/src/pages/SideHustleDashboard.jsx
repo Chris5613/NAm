@@ -19,7 +19,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { readCryptoDashboardPowerCache, writeCryptoDashboardPowerCache } from "@/lib/cryptoDashboardPowerCache";
 import { useBackendHardwarePayback } from "@/hooks/useBackendHardwarePayback";
 import { previewHardwareCheckpointEdit } from "@/lib/backendHardwareCheckpointEdit";
-import { formatEstimatedPaybackMonths } from "@/lib/backendHardwarePaybackCache";
+import { formatEstimatedPaybackDays } from "@/lib/backendHardwarePaybackCache";
 
 
 
@@ -438,7 +438,7 @@ export default function SideHustleDashboard() {
             const recovered=verified?.observedCreditUsd ?? null;
             const progress=verified?.observedProgressPct ?? null;
             const remaining=verified?.observedRemainingUsd ?? null;
-            const payoffLabel=formatEstimatedPaybackMonths(
+            const payoffLabel=formatEstimatedPaybackDays(
               verified?.estimatedDaysRemaining, remaining
             );
 
