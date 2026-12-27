@@ -465,11 +465,33 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     });
   }, []);
 
-  // Remove any legacy Grass positions left in persisted account state.
+  // Restore Grass and add PokeIdle once, without replacing existing positions.
+  // Both use confirmed USD balances only; points and unsold items do not accrue income.
   useEffect(() => {
-    setManualPositions(current => current.some(position => String(position.platform || "").toLowerCase() === "grass")
-      ? current.filter(position => String(position.platform || "").toLowerCase() !== "grass") : current);
-  }, []);
+    const seedKey = "grass_pokeidle_projects_seeded_v2";
+    if (remoteStorage.getItem(seedKey) === "true") return;
+    const defaults = [
+      { id: "grass-bandwidth-sharing", platform: "Grass", asset: "Claimed rewards", strategy: "Bandwidth sharing" },
+      { id: "pokeidle-marketplace", platform: "PokeIdle", asset: "Marketplace proceeds", strategy: "Idle gaming" },
+    ];
+    const missing = defaults.filter(({ platform }) => !manualPositions.some(position =>
+      String(position.platform || "").trim().toLowerCase() === platform.toLowerCase()));
+    if (missing.length) {
+      setManualPositions(current => [
+        ...current,
+        ...missing.filter(({ platform }) => !current.some(position =>
+          String(position.platform || "").trim().toLowerCase() === platform.toLowerCase()))
+          .map(project => ({ ...project, balance: 0, earned: 0, apy: 0, startDate: getTodayKey() })),
+      ]);
+      return;
+    }
+    // Only mark the migration complete after the positions have been persisted.
+    let active = true;
+    flushKey("networth_yield_positions").then(() => {
+      if (active) remoteStorage.setItem(seedKey, "true");
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [manualPositions]);
 
   // Undo the mistaken default-inactive migration introduced in November.
   // The project belongs among active earners; the browser tab itself is
@@ -848,7 +870,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
         // balance shown on its card comes only from the isolated backend feed.
         const manualProjects =
           groupManualPositions(
-            manualPositions.filter(position => String(position.platform || "").toLowerCase() !== "grass").map(position =>
+            manualPositions.map(position =>
               String(position.platform || "").toLowerCase() === "honeygain"
                 ? { ...position, balance: 0, earned: 0, apy: 0 }
                 : position
@@ -1938,16 +1960,16 @@ const summary =
   // The backend owns project_income_portfolio_summary_v1. Never publish
   // browser-computed values into a shared setting or another page.
 
-  function updateHoneygainBalance(assetId, values) {
+  function updateManualProjectBalance(assetId, values) {
     const balance = Number(values?.balance);
     const earned = Number(values?.earned);
     if (!Number.isFinite(balance) || balance < 0 || !Number.isFinite(earned) || earned < 0) return;
     setManualPositions(current => current.map(position =>
-      position.id === assetId && String(position.platform || "").toLowerCase() === "honeygain"
+      position.id === assetId && ["grass", "pokeidle"].includes(String(position.platform || "").toLowerCase())
         ? { ...position, balance, earned }
         : position
     ));
-    toast.success("Honeygain balances saved");
+    toast.success("Project balances saved");
   }
 
   function deletePosition(
@@ -2494,7 +2516,7 @@ if (
                       onDeletePosition={
                         deletePosition
                       }
-      onManualEarningsChange={updateHoneygainBalance}
+      onManualEarningsChange={updateManualProjectBalance}
       honeygainSnapshot={honeygainLive}
                       logo={
                         projectLogos[

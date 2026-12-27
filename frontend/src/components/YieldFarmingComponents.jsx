@@ -549,7 +549,7 @@ function HoneygainSyncPanel({ snapshot }) {
   );
 }
 
-function HoneygainBalanceEditor({ asset, onSave }) {
+function ManualProjectBalanceEditor({ asset, platform, onSave }) {
   const [balance, setBalance] = useState(String(asset?.balance ?? 0));
   const [earned, setEarned] = useState(String(asset?.earned ?? 0));
   useEffect(() => {
@@ -561,11 +561,11 @@ function HoneygainBalanceEditor({ asset, onSave }) {
     Number.isFinite(Number(earned)) && Number(earned) >= 0;
   return (
     <div className="border-t border-border/40 px-5 py-4 space-y-3">
-      <div className="text-xs font-semibold">Honeygain earnings · Manual tracking</div>
-      <p className="text-xs text-muted-foreground">Enter figures from your Honeygain account. No automatic account sync is connected.</p>
+      <div className="text-xs font-semibold">{platform} · Manual tracking</div>
+      <p className="text-xs text-muted-foreground">{platform === "Grass" ? "Enter confirmed reward balances only, not unclaimed Grass Points." : "Enter actual marketplace proceeds only, not estimated values of unsold items."}</p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-xs text-muted-foreground">
-          Unpaid balance (USD)
+          Available balance (USD)
           <Input type="number" min="0" step="0.0001" value={balance}
             onChange={event => setBalance(event.target.value)} className="mt-1" />
         </label>
@@ -577,7 +577,7 @@ function HoneygainBalanceEditor({ asset, onSave }) {
       </div>
       <Button type="button" size="sm" disabled={!valid || !onSave}
         onClick={() => onSave(asset.id, { balance: Number(balance), earned: Number(earned) })}>
-        Save Honeygain balance
+        Save balance
       </Button>
       <p className="text-[11px] text-muted-foreground">These are manually reported balances, not verified or booked financial income.</p>
     </div>
@@ -616,6 +616,7 @@ function ProjectCard({
     isLulo ||
     normalizedPlatform ===
       "loopscale";
+  const isManualRewardProject = ["grass", "pokeidle"].includes(normalizedPlatform);
   const honeygainLive = honeygainSnapshot;
   const honeygainLatest = honeygainLive?.latest;
 
@@ -649,7 +650,7 @@ function ProjectCard({
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">{project.platform}</span>
               <span className={`shrink-0 text-[9px] ${project.autoSynced || (normalizedPlatform === "honeygain" && honeygainLatest) ? "text-emerald-400" : "text-amber-300"}`}>
-                ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : "Offline"}
+                ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? "Manual" : "Offline"}
               </span>
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : formatCurrency(project.totalBalance)}</div>
@@ -681,6 +682,9 @@ function ProjectCard({
           )}
 
           {normalizedPlatform === "honeygain" && <HoneygainSyncPanel snapshot={honeygainLive} />}
+          {isManualRewardProject && project.assets.map(asset => (
+            <ManualProjectBalanceEditor key={asset.id} asset={asset} platform={project.platform} onSave={onManualEarningsChange} />
+          ))}
           {/* Hide legacy manual Honeygain balance inputs: JumpTask-only
               observations are now the sole displayed balance source. */}
           <ProjectPositionsSection
