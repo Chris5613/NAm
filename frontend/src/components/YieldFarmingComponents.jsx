@@ -615,7 +615,7 @@ function RewardTrackerPanel({ provider, snapshot }) {
     <p className="text-sm font-semibold">{grass ? "Network uptime" : "Gem wallet"}</p>
     {grass ? <>
       <div className="text-xl font-semibold">{formatUptime(snapshot?.uptimeSeconds)}</div>
-      <div className="text-xs text-muted-foreground">Total reported connected time · {fmt(snapshot?.uptimePoints)} uptime points · {fmt(snapshot?.networkPoints)} network points</div>
+      <div className="text-xs text-muted-foreground">Total reported connected time · {fmt(snapshot?.uptimePoints)} uptime points · {snapshot?.networkPoints == null ? "—" : Number(snapshot.networkPoints).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} network points</div>
       {snapshot?.networks?.map((n,i) => <div key={i} className="rounded-lg border border-border/50 p-2 text-xs"><div className="font-semibold">{n.name || "Network " + (i+1)}</div><div>{n.status || "Status not reported"} · {formatUptime(n.uptimeSeconds)} · Score {n.score || "—"}</div></div>)}
       <p className="text-xs text-muted-foreground">Grass points and uptime are not USD income. Unreported time is not assumed online.</p>
     </> : <>
@@ -712,7 +712,7 @@ function ProjectCard({
                 ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? (rewardFresh ? "Synced" : rewardSnapshot ? "Stale" : "Awaiting sync") : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? (rewardSnapshot?.networkPoints == null ? "—" : Number(rewardSnapshot.networkPoints).toLocaleString("en-US", { maximumFractionDigits: 4 }) + " network points") : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? (rewardSnapshot?.networkPoints == null ? "—" : Number(rewardSnapshot.networkPoints).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pts") : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
