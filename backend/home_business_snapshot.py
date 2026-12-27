@@ -53,6 +53,10 @@ def current_live_assets(settings, bitcoin_usd, neb_holding=None):
         if current is not None and (tracker.get("initialized") or
                                     tracker.get("lastSyncedAt")):
             latest[name] = current
+    pokeidle = obj(settings.get("pokeidle_tracker_observation_v1"))
+    gems_value = maybe_number(pokeidle.get("balanceUsd"))
+    if pokeidle.get("lastSyncedAt") and gems_value is not None and gems_value >= 0:
+        latest["pokeidle"] = gems_value
     roller = obj(settings.get("project_income_rollercoin_tracker_v2"))
     if any(row["syncedAt"] for row in wallet_values(roller).values()):
         latest["rollercoin"] = total_wallet_value(roller)

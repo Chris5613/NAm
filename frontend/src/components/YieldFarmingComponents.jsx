@@ -610,7 +610,16 @@ function RewardTrackerPanel({ provider, snapshot }) {
       <p className="text-xs text-muted-foreground">Grass points and uptime are not USD income. Unreported time is not assumed online.</p>
     </> : <>
       <div className="text-xl font-semibold">{fmt(snapshot?.gems)} Gems · {snapshot ? formatCurrency(snapshot.balanceUsd) : "—"}</div>
-      <p className="text-xs text-muted-foreground">Withdrawal value: $0.009 per Gem. Observed market history (not booked income): {fmt(snapshot?.salesGems)} Gems sold · {fmt(snapshot?.purchaseGems)} Gems spent.</p>
+      <p className="text-xs text-muted-foreground">Withdrawal value: $0.009 per Gem. Marketplace activity: {fmt(snapshot?.salesGems)} Gems in sales · {fmt(snapshot?.purchaseGems)} Gems spent.</p>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div>Lifetime earned <strong className="block text-sm">{!snapshot?.walletHistorySeenAt || snapshot?.lifetimeEarnedUsd == null ? "—" : formatCurrency(snapshot.lifetimeEarnedUsd)}</strong></div>
+        <div>Net after recorded purchases <strong className="block text-sm">{!snapshot?.walletHistorySeenAt || snapshot?.lifetimeNetUsd == null ? "—" : formatCurrency(snapshot.lifetimeNetUsd)}</strong></div>
+        <div>Deposits <strong className="block">{fmt(snapshot?.depositGems)} Gems</strong></div>
+        <div>Withdrawals <strong className="block">{fmt(snapshot?.withdrawalGems)} Gems</strong></div>
+        <div>PvP rewards <strong className="block">{fmt(snapshot?.pvpRewardGems)} Gems</strong></div>
+        <div>Wallet history <strong className="block">{snapshot?.walletHistorySeenAt ? new Date(snapshot.walletHistorySeenAt).toLocaleString() : "Not scanned"}</strong></div>
+      </div>
+      <p className="text-xs text-muted-foreground">Only dated wallet sale credits and rewards enter income. Deposits, withdrawals and purchases are separate.{snapshot?.walletUnparsedRows > 0 ? " " + snapshot.walletUnparsedRows + " unrecognized wallet rows excluded." : ""}</p>
     </>}
     <p className="text-xs text-muted-foreground">{snapshot?.lastSyncedAt ? "Last sync: " + new Date(snapshot.lastSyncedAt).toLocaleString() : "Waiting for first extension reading"}</p>
     <Button size="sm" variant="outline" disabled={busy} onClick={pair}>Pair extension</Button>

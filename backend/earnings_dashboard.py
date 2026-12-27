@@ -20,6 +20,7 @@ TRACKERS = {
     "RollerCoin": "project_income_rollercoin_tracker_v2",
     "Salad": "project_income_salad_tracker_v1",
     "Bixberry": "project_income_bixberry_tracker_v1",
+    "PokeIdle": "pokeidle_tracker_observation_v1",
     "Loopscale": "yield_backend_loopscale_pnl_ledger_v1",
 }
 
@@ -142,6 +143,14 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
     bixberry_daily = mapping(mapping(trackers.get("Bixberry")).get("daily"))
     if day in bixberry_daily:
         overwrite("Bixberry", bixberry_daily[day], "observed-bixberry-balance-delta")
+
+    poke_daily = mapping(mapping(trackers.get("PokeIdle")).get("earnedDailyUsd"))
+    if day in poke_daily:
+        overwrite("PokeIdle", poke_daily[day], "dated-pokeidle-wallet-credit")
+    else:
+        # Do not interpret a browser wallet balance delta as income.
+        sources.pop("PokeIdle", None)
+        provenance.pop("PokeIdle", None)
 
     provisional = sorted(
         name for name, source in provenance.items()

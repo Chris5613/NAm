@@ -38,6 +38,7 @@ from ..crypto_dashboard_snapshot import crypto_dashboard_snapshot
 from ..bitcoin_valuation import wallet_evidence, combine_crypto_valuation
 from ..provider_stats import current_keys, provider_stats, rollercoin_stats
 from ..provider_monthly_income import monthly_provider_income
+from ..reward_tracker import overlay_pokeidle_income
 from ..financial_current_journal import current_financial_ledger
 from ..financial_close_readiness import financial_close_readiness
 from ..financial_historical_ledger import (historical_trial_balance, persisted_historical_trial_inputs,
@@ -1187,6 +1188,7 @@ async def earnings_dashboard(
     if isinstance(monthly_snapshots, dict):
         history = chart_history_with_booked_months(
             history, normalized, today.strftime("%Y-%m"))
+    history = overlay_pokeidle_income(history, trackers.get("PokeIdle"), today.strftime("%Y-%m"))
     # Match RollerCoin's lifetime-earned number on Project Break Even. The
     # difference is the old undated TRX rewards baseline, NOT another monthly
     # earning or a new ledger entry. All Years displays it as one RollerCoin
@@ -1576,6 +1578,7 @@ async def source_owned_income_history(
     # rather than separately fetching snapshots, payouts, and four trackers.
     tracker_keys = {
         "bixberry": BIXBERRY_KEY,
+        "pokeidle": "pokeidle_tracker_observation_v1",
         "salad": "project_income_salad_tracker_v1",
         "unetwork": "project_income_unetwork_tracker_v1",
         "kryptex": "project_income_kryptex_tracker_v1",
@@ -1630,6 +1633,7 @@ async def source_owned_income_history(
         confirmed_legacy=confirmed_november_sources(dated, month, day),
         provider_daily={"unetwork": trackers.get("unetwork", {}).get("daily", {})},
     )
+    result = overlay_pokeidle_income(result, trackers.get("pokeidle"), month)
     return {**result, "calculatedAt": datetime.now(timezone.utc).isoformat()}
 
 
@@ -1655,6 +1659,7 @@ async def source_owned_home_business(
         "project_income_salad_tracker_v1", "project_income_unetwork_tracker_v1",
         "project_income_kryptex_tracker_v1",
         "project_income_rollercoin_tracker_v2",
+        "pokeidle_tracker_observation_v1",
     )
     rows = db.scalars(select(Setting).where(
         Setting.user_id == user.id, Setting.key.in_(keys)

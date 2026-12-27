@@ -1,5 +1,5 @@
-"""Read-only observations from the two reward dashboards, not booked income."""
-from datetime import datetime
+"""Read-only provider observations and dated PokeIdle wallet-credit accounting."""
+from datetime import datetime, timedelta
 from math import isfinite
 from zoneinfo import ZoneInfo
 import re
@@ -69,7 +69,74 @@ def merge_observation(provider, previous, payload, observed):
             values = daily.setdefault(row["date"], {"sale": 0, "purchase": 0})
             values[row["kind"]] += row["gems"]
         result["marketDaily"] = daily
+        # The marketplace price may be gross or net. Actual signed wallet
+        # credits establish earnings after commission, without double counting.
+        wallet = dict(previous.get("walletRows", {}))
+        rows = payload.get("walletRows", [])
+        if not isinstance(rows, list) or len(rows) > 500:
+            raise ValueError("Invalid wallet rows")
+        for row in rows:
+            if not isinstance(row, dict) or not re.fullmatch(r"[a-f0-9]{64}", str(row.get("id", ""))):
+                raise ValueError("Invalid wallet identity")
+            kind = row.get("kind")
+            if kind not in ("sale", "purchase", "pvp", "reward", "deposit", "withdrawal"):
+                raise ValueError("Invalid wallet event")
+            try:
+                booked = datetime.fromisoformat(row["at"])
+                if booked.tzinfo is None or booked > observed + timedelta(seconds=30):
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError):
+                raise ValueError("Invalid wallet date")
+            amount = numeric(row.get("gems"), "wallet gems", 1e12)
+            if amount <= 0 or int(amount) != amount:
+                raise ValueError("Wallet amount must be a positive whole number")
+            record = {"kind": kind, "gems": amount, "date": booked.astimezone(PACIFIC).date().isoformat()}
+            old = wallet.get(row["id"])
+            if old is not None and old != record:
+                raise ValueError("Wallet row identity conflict")
+            wallet[row["id"]] = record
+        if len(wallet) > 10000:
+            raise ValueError("Wallet history capacity reached")
+        result["walletRows"] = wallet
+        if payload.get("walletHistorySeen") is True:
+            result["walletHistorySeenAt"] = stamp
+            result["walletUnparsedRows"] = numeric(payload.get("walletUnparsedRows", 0), "unparsed wallet rows", 10000)
+        wallet_daily = {}
+        for row in wallet.values():
+            totals = wallet_daily.setdefault(row["date"], {k: 0 for k in ("sale", "purchase", "pvp", "reward", "deposit", "withdrawal")})
+            totals[row["kind"]] += row["gems"]
+        result["walletDaily"] = wallet_daily
+        result["earnedDailyUsd"] = {day: round((v["sale"] + v["pvp"] + v["reward"]) * .009, 6) for day,v in wallet_daily.items() if v["sale"] or v["pvp"] or v["reward"]}
+        result["netDailyUsd"] = {day: round((v["sale"] + v["pvp"] + v["reward"] - v["purchase"]) * .009, 6) for day,v in wallet_daily.items()}
+        result["lifetimeEarnedUsd"] = round(sum(result["earnedDailyUsd"].values()), 6)
+        result["lifetimeNetUsd"] = round(sum(result["netDailyUsd"].values()), 6)
+        result["depositGems"] = sum(v["deposit"] for v in wallet_daily.values())
+        result["withdrawalGems"] = sum(v["withdrawal"] for v in wallet_daily.values())
+        result["pvpRewardGems"] = sum(v["pvp"] for v in wallet_daily.values())
     else:
         raise ValueError("Unknown provider")
     result["lastSyncedAt"] = stamp
     return result
+
+
+def overlay_pokeidle_income(history, tracker, current_month):
+    """Project late dated credits without rewriting locked monthly snapshots."""
+    if not isinstance(tracker, dict) or not isinstance(tracker.get("earnedDailyUsd"), dict):
+        return history
+    totals = {}
+    for day, value in tracker["earnedDailyUsd"].items():
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) or day[:7] > current_month:
+            continue
+        month = day[:7]
+        totals[month] = totals.get(month, 0) + numeric(value, "dated earnings")
+    rows = {row["monthKey"]: row for row in history.get("months", [])}
+    for month, value in totals.items():
+        row = rows.get(month, {"monthKey": month, "sources": {}, "projectTotal": 0, "stocks": 0, "total": 0})
+        sources = dict(row["sources"])
+        old = sources.get("PokeIdle", 0)
+        sources["PokeIdle"] = round(value, 6)
+        delta = sources["PokeIdle"] - old
+        rows[month] = {**row, "sources": sources,
+                       "projectTotal": round(row["projectTotal"] + delta, 6),
+                       "total": round(row["total"] + delta, 6)}
+    return {**history, "months": [rows[k] for k in sorted(rows)]}

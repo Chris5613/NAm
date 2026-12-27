@@ -119,6 +119,9 @@ def monthly_provider_income(trackers: dict, current_month: str) -> list[dict]:
     for month, raw in obj(obj(trackers.get("bixberry")).get("monthlyEarnings")).items():
         add(month, "Bixberry", numeric(raw))
 
+    for day, raw in obj(obj(trackers.get("pokeidle")).get("earnedDailyUsd")).items():
+        add(month_from_day(day), "PokeIdle", numeric(raw))
+
     return [
         {
             "monthKey": month,
