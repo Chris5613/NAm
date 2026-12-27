@@ -32,6 +32,10 @@ SERVER_OWNED_SETTING_KEYS = frozenset({
     "power_ingest_token_v1",
     "project_income_bixberry_tracker_v1",
     "bixberry_bridge_digest_v1",
+    "grass_reward_bridge_digest_v1",
+    "pokeidle_reward_bridge_digest_v1",
+    "grass_tracker_observation_v2",
+    "pokeidle_tracker_observation_v1",
     "power_telemetry_v1",
 })
 

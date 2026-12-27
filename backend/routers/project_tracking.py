@@ -1140,6 +1140,8 @@ async def earnings_dashboard(
             "lastSyncedAt": bixberry_observation.get("lastSyncedAt"),
         } if isinstance(bixberry_observation, dict) else None,
         "honeygain": honeygain_observation,
+        "grass": setting(db, user.id, "grass_tracker_observation_v2"),
+        "pokeidle": setting(db, user.id, "pokeidle_tracker_observation_v1"),
     }
     monthly_snapshots = setting(db, user.id, "yield_monthly_snapshots_v1")
     if isinstance(monthly_snapshots, dict):
@@ -1975,3 +1977,52 @@ def receive_bixberry(payload: dict, authorization: str = Header(default=""), db:
             "projectCount": computed["projectCount"], "source": "backend-project-feed", "updatedAt": now.isoformat()})
     db.commit()
     return {"accepted": True, "lastSyncedAt": next_tracker.get("lastSyncedAt")}
+
+
+REWARD_TRACKER_KEYS = {"grass": "grass_tracker_observation_v2", "pokeidle": "pokeidle_tracker_observation_v1"}
+
+def reward_tracker_key(provider):
+    if provider not in REWARD_TRACKER_KEYS:
+        raise HTTPException(404, "Unknown reward tracker")
+    return REWARD_TRACKER_KEYS[provider]
+
+@router.post("/reward-tracker/{provider}/pair")
+def pair_reward_tracker(provider: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    reward_tracker_key(provider)
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    token = secrets.token_urlsafe(32)
+    save_setting(db, user.id, provider + "_reward_bridge_digest_v1", hashlib.sha256(token.encode()).hexdigest())
+    db.commit()
+    return {"bridgeToken": token}
+
+@router.get("/reward-tracker/{provider}")
+def read_reward_tracker(provider: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return setting(db, user.id, reward_tracker_key(provider)) or {}
+
+@router.post("/reward-tracker/{provider}/observe")
+def receive_reward_tracker(provider: str, payload: dict, authorization: str = Header(default=""), db: Session = Depends(get_db)):
+    from ..reward_tracker import merge_observation
+    key = reward_tracker_key(provider)
+    if not authorization.startswith("Bearer ") or len(authorization) > 200:
+        raise HTTPException(401, "Invalid bridge credential")
+    digest = hashlib.sha256(authorization[7:].encode()).hexdigest()
+    pairings = db.scalars(select(Setting).where(Setting.key == provider + "_reward_bridge_digest_v1")).all()
+    pairing = next((r for r in pairings if isinstance(r.value, str) and hmac.compare_digest(r.value, digest)), None)
+    if pairing is None:
+        raise HTTPException(401, "Invalid bridge credential")
+    uid = pairing.user_id
+    db.scalar(select(User).where(User.id == uid).with_for_update())
+    db.refresh(pairing)
+    if not hmac.compare_digest(str(pairing.value), digest):
+        raise HTTPException(401, "Bridge credential replaced")
+    now = datetime.now(timezone.utc)
+    at = timestamp(payload.get("observedAt"))
+    if at is None or at > now + timedelta(seconds=30) or at < now - timedelta(minutes=10):
+        raise HTTPException(422, "Observation must be recent")
+    try:
+        result = merge_observation(provider, setting(db, uid, key) or {}, payload, at)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    save_setting(db, uid, key, result)
+    db.commit()
+    return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"]}

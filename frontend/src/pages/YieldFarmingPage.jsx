@@ -2518,6 +2518,7 @@ if (
                       }
       onManualEarningsChange={updateManualProjectBalance}
       honeygainSnapshot={honeygainLive}
+      rewardSnapshot={backendEarnings?.projectObservations?.[String(project.platform).toLowerCase()] || null}
                       logo={
                         projectLogos[
                           project.id

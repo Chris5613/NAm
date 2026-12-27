@@ -584,6 +584,41 @@ function ManualProjectBalanceEditor({ asset, platform, onSave }) {
   );
 }
 
+function formatUptime(value) {
+  if (value == null) return "—";
+  const mins = Math.floor(value / 60);
+  return [Math.floor(mins / 1440) + "d", Math.floor(mins % 1440 / 60) + "h", mins % 60 + "m"].join(" ");
+}
+function RewardTrackerPanel({ provider, snapshot }) {
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const grass = provider === "grass";
+  async function pair() {
+    if (!window.confirm("Generate a new tracker key? This replaces the previous key for this project.")) return;
+    setBusy(true); setError("");
+    try { setToken((await api.post("/api/project-tracking/reward-tracker/" + provider + "/pair", {})).bridgeToken); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  const fmt = v => v == null ? "—" : Number(v).toLocaleString();
+  return <div className="border-t border-border/40 px-5 py-4 space-y-3">
+    <p className="text-sm font-semibold">{grass ? "Network uptime" : "Gem wallet"}</p>
+    {grass ? <>
+      <div className="text-xl font-semibold">{formatUptime(snapshot?.uptimeSeconds)}</div>
+      <div className="text-xs text-muted-foreground">Total reported connected time · {fmt(snapshot?.uptimePoints)} uptime points · {fmt(snapshot?.networkPoints)} network points</div>
+      {snapshot?.networks?.map((n,i) => <div key={i} className="rounded-lg border border-border/50 p-2 text-xs"><div className="font-semibold">{n.name || "Network " + (i+1)}</div><div>{n.status || "Status not reported"} · {formatUptime(n.uptimeSeconds)} · Score {n.score || "—"}</div></div>)}
+      <p className="text-xs text-muted-foreground">Grass points and uptime are not USD income. Unreported time is not assumed online.</p>
+    </> : <>
+      <div className="text-xl font-semibold">{fmt(snapshot?.gems)} Gems · {snapshot ? formatCurrency(snapshot.balanceUsd) : "—"}</div>
+      <p className="text-xs text-muted-foreground">Withdrawal value: $0.009 per Gem. Observed market history (not booked income): {fmt(snapshot?.salesGems)} Gems sold · {fmt(snapshot?.purchaseGems)} Gems spent.</p>
+    </>}
+    <p className="text-xs text-muted-foreground">{snapshot?.lastSyncedAt ? "Last sync: " + new Date(snapshot.lastSyncedAt).toLocaleString() : "Waiting for first extension reading"}</p>
+    <Button size="sm" variant="outline" disabled={busy} onClick={pair}>Pair extension</Button>
+    {token && <div className="space-y-2"><input className="w-full bg-transparent border rounded p-1 text-xs" type="password" readOnly value={token}/><Button size="sm" onClick={async () => {try { await navigator.clipboard.writeText(token); setToken(""); } catch {setError("Could not copy key.");}}}>Copy key</Button></div>}
+    {error && <p className="text-xs text-amber-400">{error}</p>}
+  </div>;
+}
+
 function ProjectCard({
   project,
   collapsed,
@@ -597,6 +632,7 @@ function ProjectCard({
   onDeactivate,
   todayUsd = 0,
   honeygainSnapshot = null,
+  rewardSnapshot = null,
 }) {
   const projections =
     getProjectProjections(
@@ -617,6 +653,7 @@ function ProjectCard({
     normalizedPlatform ===
       "loopscale";
   const isManualRewardProject = ["grass", "pokeidle"].includes(normalizedPlatform);
+  const rewardFresh = rewardSnapshot?.lastSyncedAt && Date.now() - Date.parse(rewardSnapshot.lastSyncedAt) < 15 * 60 * 1000;
   const honeygainLive = honeygainSnapshot;
   const honeygainLatest = honeygainLive?.latest;
 
@@ -650,10 +687,10 @@ function ProjectCard({
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">{project.platform}</span>
               <span className={`shrink-0 text-[9px] ${project.autoSynced || (normalizedPlatform === "honeygain" && honeygainLatest) ? "text-emerald-400" : "text-amber-300"}`}>
-                ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? "Manual" : "Offline"}
+                ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? (rewardFresh ? "Synced" : rewardSnapshot ? "Stale" : "Awaiting sync") : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : formatCurrency(project.totalBalance)}</div>
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" && rewardSnapshot ? formatUptime(rewardSnapshot.uptimeSeconds) : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
@@ -682,6 +719,7 @@ function ProjectCard({
           )}
 
           {normalizedPlatform === "honeygain" && <HoneygainSyncPanel snapshot={honeygainLive} />}
+          {isManualRewardProject && <RewardTrackerPanel provider={normalizedPlatform} snapshot={rewardSnapshot} />}
           {isManualRewardProject && project.assets.map(asset => (
             <ManualProjectBalanceEditor key={asset.id} asset={asset} platform={project.platform} onSave={onManualEarningsChange} />
           ))}
