@@ -52,11 +52,16 @@ def valid_write_origin(origin: str | None, referer: str | None, allowed: set[str
 @app.middleware("http")
 async def reject_cross_origin_mutations(request: Request, call_next):
     if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
-        # The local Tapo bridge authenticates these endpoints with a per-user
-        # Bearer token and is not a browser, so it has no Origin/Referer header.
+        # Per-user Bearer-authenticated bridge ingestion does not use cookies.
+        # Exempt only the exact POST observation routes; pair and other writes
+        # continue to require the trusted browser Origin/Referer.
         if request.url.path in {"/api/power/ingest", "/api/power/backfill", "/api/honeygain/ingest"} or (
             request.method.upper() == "POST" and
-            request.url.path == "/api/project-tracking/bixberry/observe"
+            request.url.path in {
+                "/api/project-tracking/bixberry/observe",
+                "/api/project-tracking/reward-tracker/grass/observe",
+                "/api/project-tracking/reward-tracker/pokeidle/observe",
+            }
         ):
             return await call_next(request)
         allowed = {o.rstrip("/") for o in CORS_ORIGINS}
