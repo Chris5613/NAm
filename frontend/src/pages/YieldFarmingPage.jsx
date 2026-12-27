@@ -26,6 +26,7 @@ import { useYieldPersistence } from "@/hooks/useYieldPersistence";
 import { api, settingsApi } from "@/lib/apiClient";
 import { toast } from "sonner";
 import { useBackendProviderStats } from "@/hooks/useBackendProviderStats";
+import { useSharedTrackerStatus } from "@/hooks/useSharedTrackerStatus";
 import { currentLuloUtcDaily } from "@/lib/luloUtcDaily";
 import { useLegacyLuloMonthlyAccounting } from "@/hooks/useLegacyLuloMonthlyAccounting";
 import { Card, CardContent } from "@/components/ui/card";
@@ -840,6 +841,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     kryptex: localKryptexStats,
   }), [localSaladStats, localRollerCoinStats, localUnetworkStats, localKryptexStats]);
   const providerStats = useBackendProviderStats(providerTrackers, localProviderStats);
+  const sharedTrackerStatus = useSharedTrackerStatus(providerTrackers, rollerCoinTrackedCoins);
   const saladStats = providerStats.salad;
   const rollerCoinStats = providerStats.rollercoin;
   const unetworkStats = providerStats.unetwork;
@@ -2446,6 +2448,7 @@ if (
       connected={
         kryptexConnected
       }
+                      trackedAt={sharedTrackerStatus.kryptex}
       stats={
         ownedKryptexStats
       }
@@ -2572,6 +2575,7 @@ if (
                       connected={
                         rollerCoinConnected
                       }
+                      trackedAt={sharedTrackerStatus.rollercoin}
                       authenticated={
                         rollerCoinAuthenticated
                       }
@@ -2649,6 +2653,7 @@ if (
                       connected={
                         saladConnected
                       }
+                      trackedAt={sharedTrackerStatus.salad}
                       stats={
                         saladStats
                       }
@@ -2706,6 +2711,7 @@ if (
                     connected={
                       unetworkConnected
                     }
+                      trackedAt={sharedTrackerStatus.unetwork}
                     stats={
                       unetworkStats
                     }
@@ -2873,3 +2879,4 @@ if (
 
   );
 }
+

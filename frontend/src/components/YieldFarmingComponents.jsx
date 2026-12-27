@@ -23,11 +23,23 @@ import {
   MONTHLY_TRACKING_START
 } from "@/lib/yieldFarmingAccounting";
 
+function TrackerStatusBadge({ trackedAt, connected }) {
+  return (
+    <span
+      title={trackedAt ? "Last saved sync: " + new Date(trackedAt).toLocaleString() : undefined}
+      className={`shrink-0 text-[9px] ${trackedAt ? "text-emerald-400" : "text-amber-300"}`}
+    >
+      ● {trackedAt ? "Tracked" : connected ? "Awaiting sync" : "Offline"}
+    </span>
+  );
+}
+
 function KryptexProjectCard({
   collapsed,
   onToggle,
   tracker,
   connected,
+  trackedAt,
   stats,
   message,
   onRefresh,
@@ -71,9 +83,7 @@ function KryptexProjectCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">Kryptex</span>
-              <span className={`shrink-0 text-[9px] ${isLive ? "text-emerald-400" : "text-amber-300"}`}>
-                ● {isLive ? "Online" : "Offline"}
-              </span>
+              <TrackerStatusBadge trackedAt={trackedAt} connected={connected} />
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{formatCurrency(stats?.currentBalanceUsd)}</div>
           </div>
@@ -178,7 +188,7 @@ function KryptexProjectCard({
               {message ||
                 (isLive
                   ? "Kryptex extension connected. Balance and mining profitability update automatically."
-                  : "Start Kryptex Desktop and make sure the Kryptex extension is enabled.")}
+                  : trackedAt ? "Tracked on your account · last sync: " + formatSyncTime(trackedAt) + ". To sync manually, use the PC with the extension." : "Start Kryptex Desktop and make sure the Kryptex extension is enabled.")}
             </p>
 
             <Button
@@ -703,6 +713,7 @@ function ProjectCard({
               </span>
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? formatUptime(rewardSnapshot?.uptimeSeconds) : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
+            {normalizedPlatform === "grass" && <div className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">{rewardSnapshot?.uptimePoints == null ? "—" : Number(rewardSnapshot.uptimePoints).toLocaleString("en-US", { maximumFractionDigits: 4 })} uptime points</div>}
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
@@ -756,6 +767,7 @@ function ProjectCard({
 function UnetworkProjectCard({
   tracker,
   connected,
+  trackedAt,
   stats,
   syncing,
   message,
@@ -802,9 +814,7 @@ function UnetworkProjectCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">Unetwork</span>
-              <span className={`shrink-0 text-[9px] ${connected ? "text-emerald-400" : "text-amber-300"}`}>
-                ● {connected ? "Online" : "Offline"}
-              </span>
+              <TrackerStatusBadge trackedAt={trackedAt} connected={connected} />
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{formatCurrency(stats?.currentBalance)}</div>
           </div>
@@ -887,7 +897,7 @@ function UnetworkProjectCard({
               {message ||
                 (connected
                   ? "Unetwork extension connected. Balance and dated rewards sync automatically."
-                  : "Install the Unetwork Earnings Bridge, open Unetwork, and make sure you are signed in.")}
+                  : trackedAt ? "Tracked on your account · last sync: " + formatSyncTime(trackedAt) + ". To sync manually, use the PC with the extension." : "Install the Unetwork Earnings Bridge, open Unetwork, and make sure you are signed in.")}
             </p>
 
             <Button
@@ -915,6 +925,7 @@ function UnetworkProjectCard({
 function SaladProjectCard({
   tracker,
   connected,
+  trackedAt,
   stats,
   syncing,
   message,
@@ -988,9 +999,7 @@ function SaladProjectCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">Salad</span>
-              <span className={`shrink-0 text-[9px] ${connected ? "text-emerald-400" : "text-amber-300"}`}>
-                ● {connected ? "Online" : "Offline"}
-              </span>
+              <TrackerStatusBadge trackedAt={trackedAt} connected={connected} />
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{formatCurrency(stats?.currentBalance)}</div>
           </div>
@@ -1073,7 +1082,7 @@ function SaladProjectCard({
               {message ||
                 (connected
                   ? "Salad extension connected. Earnings sync without storing your Salad login in NAm."
-                  : "Install the Salad Earnings Bridge, open Salad, and make sure you are signed in.")}
+                  : trackedAt ? "Tracked on your account · last sync: " + formatSyncTime(trackedAt) + ". To sync manually, use the PC with the extension." : "Install the Salad Earnings Bridge, open Salad, and make sure you are signed in.")}
             </p>
 
             <Button
@@ -1103,6 +1112,7 @@ function RollerCoinProjectCard({
   trackedCoins,
   stats,
   connected,
+  trackedAt,
   authenticated,
   rollerCoinOpen,
   syncing,
@@ -1167,9 +1177,7 @@ return (
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
               <span className="min-w-0 truncate text-[12px] font-semibold">RollerCoin</span>
-              <span className={`shrink-0 text-[9px] ${connected ? "text-emerald-400" : "text-amber-300"}`}>
-                ● {connected ? "Online" : "Offline"}
-              </span>
+              <TrackerStatusBadge trackedAt={trackedAt} connected={connected} />
             </div>
             <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
               <span className="text-[14px] font-semibold">{hasValue ? formatCurrency(total) : "—"}</span>
@@ -1197,7 +1205,8 @@ return (
         </div>
         {!tracked.length && <p className="text-xs text-muted-foreground">No coins selected. Choose coins in the extension.</p>}
         {message && <p className="text-xs text-muted-foreground">{message}</p>}
-        <button type="button" className="text-xs text-sky-400" onClick={onRefresh}>Refresh tracked wallets</button>
+        {trackedAt && <p className="text-xs text-muted-foreground">Last saved sync: {formatSyncTime(trackedAt)}{!connected && " · extension not connected to this browser"}</p>}
+        <button type="button" className="text-xs text-sky-400 disabled:text-muted-foreground" disabled={!connected} onClick={onRefresh}>Refresh tracked wallets</button>
         <p className="text-[11px] text-muted-foreground">Choose tracked coins in the RollerCoin extension. The balance sheet still includes all saved wallets with USD prices. Historical earnings are preserved.</p>
       </div>
       <div className="border-t border-border/40 px-5 py-4">
@@ -2380,3 +2389,4 @@ export {
   ProjectIncomeModal,
   Metric
 };
+
