@@ -712,8 +712,7 @@ function ProjectCard({
                 ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? (rewardFresh ? "Synced" : rewardSnapshot ? "Stale" : "Awaiting sync") : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? formatUptime(rewardSnapshot?.uptimeSeconds) : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
-            {normalizedPlatform === "grass" && <div className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">{rewardSnapshot?.uptimePoints == null ? "—" : Number(rewardSnapshot.uptimePoints).toLocaleString("en-US", { maximumFractionDigits: 4 })} uptime points</div>}
+            <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? (rewardSnapshot?.networkPoints == null ? "—" : Number(rewardSnapshot.networkPoints).toLocaleString("en-US", { maximumFractionDigits: 4 }) + " network points") : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
