@@ -1,3 +1,4 @@
+import { estimatedGrassNetworkReward, GRASS_ESTIMATED_USD_PER_POINT } from "@/lib/grassEstimatedRewards";
 import { trackedRollerCoins, rollerCoinWallet, rollerCoinWalletValue } from "@/lib/rollerCoinCoins";
 // Passive Income project cards, editors, and monthly-detail views.
 // Preserves existing visuals and callbacks from the original page.
@@ -604,6 +605,7 @@ function RewardTrackerPanel({ provider, snapshot }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const grass = provider === "grass";
+  const grassEstimate = grass ? estimatedGrassNetworkReward(snapshot?.networkPoints) : null;
   async function pair() {
     if (!window.confirm("Generate a new tracker key? This replaces the previous key for this project.")) return;
     setBusy(true); setError("");
@@ -617,6 +619,11 @@ function RewardTrackerPanel({ provider, snapshot }) {
       <div className="text-xl font-semibold">{formatUptime(snapshot?.uptimeSeconds)}</div>
       <div className="text-xs text-muted-foreground">Total reported connected time · {fmt(snapshot?.uptimePoints)} uptime points · {snapshot?.networkPoints == null ? "—" : Number(snapshot.networkPoints).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} network points</div>
       {snapshot?.networks?.map((n,i) => <div key={i} className="rounded-lg border border-border/50 p-2 text-xs"><div className="font-semibold">{n.name || "Network " + (i+1)}</div><div>{n.status || "Status not reported"} · {formatUptime(n.uptimeSeconds)} · Score {n.score || "—"}</div></div>)}
+      <div className="rounded-lg border border-border/50 p-3">
+        <p className="text-xs text-muted-foreground">Estimated rewards (reported network points)</p>
+        <div className="mt-1 text-lg font-semibold tabular-nums">{grassEstimate == null ? "—" : formatCurrency(grassEstimate)}</div>
+        <p className="mt-1 text-xs text-muted-foreground">Historical Stage 2 desktop rate: ${GRASS_ESTIMATED_USD_PER_POINT.toFixed(4)} per network point. Current-stage rate and rewards are not confirmed. Excludes uptime points and is not a stage-wide total or actual income.</p>
+      </div>
       <p className="text-xs text-muted-foreground">Grass points and uptime are not USD income. Unreported time is not assumed online.</p>
     </> : <>
       <div className="text-xl font-semibold">{fmt(snapshot?.gems)} Gems · {snapshot ? formatCurrency(snapshot.balanceUsd) : "—"}</div>
@@ -678,6 +685,7 @@ function ProjectCard({
     rewardAge < (normalizedPlatform === "grass" ? 26 * 60 : 15) * 60 * 1000;
   const honeygainLive = honeygainSnapshot;
   const honeygainLatest = honeygainLive?.latest;
+  const grassEstimate = normalizedPlatform === "grass" ? estimatedGrassNetworkReward(rewardSnapshot?.networkPoints) : null;
 
 
 
@@ -713,6 +721,7 @@ function ProjectCard({
               </span>
             </div>
             <div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? (rewardSnapshot?.networkPoints == null ? "—" : Number(rewardSnapshot.networkPoints).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pts") : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</div>
+            {normalizedPlatform === "grass" && <div className="mt-0.5 text-[10px] text-muted-foreground tabular-nums" title="Historical Stage 2 desktop rate; unconfirmed reward">Est. {grassEstimate == null ? "—" : formatCurrency(grassEstimate)}</div>}
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
