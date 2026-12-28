@@ -209,6 +209,21 @@ def combined_wallet_observation(jump, regular):
                                               "walletBaselines": {}})
             target["lastCredits"] += max(0, last - baseline)
             target["walletBaselines"][name] = basis
+            # Preserve the signed movement so a transfer between wallets is
+            # not treated as fresh earnings on the receiving counter.
+            target.setdefault("walletChanges", {})[name] = last - baseline
+    # A regular-wallet payout to JumpTask moves already-earned credits.
+    # When both same-day observations show a matching debit and transfer
+    # counter credit, subtract that debit from the positive counter growth.
+    # Never deduct an unmatched outgoing movement from another day's income.
+    if latests.get("jumptask", {}).get("evidenceLabel") == "transferred-to-jumptask":
+        for row in history.values():
+            changes = row.get("walletChanges", {})
+            gain = max(0, changes.get("jumptask", 0))
+            debit = max(0, -changes.get("honeygain", 0))
+            if debit and gain >= debit:
+                row["lastCredits"] = round(max(0, row["lastCredits"] - debit), 6)
+                row["internalTransferOffsetCredits"] = round(debit, 6)
     # Owner-approved Dec 9 reconciliation: the combined balance at the
     # reconciliation reading was 32999.90 credits; 28415.53 credits were
     # accounted for through Dec 8, including the existing $3 adjustment.
