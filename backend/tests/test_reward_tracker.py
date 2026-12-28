@@ -47,3 +47,36 @@ def test_wallet_earnings_exclude_transfers_and_repeat_rows():
     assert updated["months"][0]["sources"]["PokeIdle"] == 1.08
     assert overlay_pokeidle_income(updated,r,"2026-12") == updated
     assert history["months"][0]["total"] == 12
+
+
+def test_multi_account_inventory_ledger_isolation_and_dedup():
+    row = {"id": "a"*64, "kind":"sale", "gems":100, "at":NOW.isoformat()}
+    a = {"username":"Cloud98","gems":50,"walletRows":[row],"walletHistorySeen":True,
+         "rareItemsSeen":True,"rareItems":[{"itemId":"i70000","name":"Boss Token","quantity":1,"averageGemPrice":7}]}
+    b = {"username":"OtherPlayer","gems":20,"walletRows":[row],"walletHistorySeen":True}
+    r = merge_observation("pokeidle",{},a,NOW)
+    r = merge_observation("pokeidle",r,b,NOW-timedelta(seconds=1) + timedelta(seconds=2))
+    assert r["gems"] == 70 and r["balanceUsd"] == .63
+    assert r["lifetimeEarnedUsd"] == 1.8 # same row identity on separate accounts
+    assert r["accounts"]["cloud98"]["rareItems"][0]["name"] == "Boss Token"
+    assert "rareItems" not in r["accounts"]["otherplayer"]
+    r = merge_observation("pokeidle",r,{"username":"CLOUD98","gems":10},NOW+timedelta(minutes=1))
+    assert r["gems"] == 30 and r["accountCount"] == 2 and r["lifetimeEarnedUsd"] == 1.8
+    assert r["accounts"]["cloud98"]["rareItems"][0]["quantity"] == 1
+    r = merge_observation("pokeidle",r,{"username":"Cloud98","gems":10,"rareItemsSeen":True,"rareItems":[]},NOW+timedelta(minutes=2))
+    assert r["accounts"]["cloud98"]["rareItems"] == []
+    assert r["lifetimeEarnedUsd"] == 1.8
+    assert merge_observation("pokeidle",r,a,NOW) == r
+    with pytest.raises(ValueError):
+        merge_observation("pokeidle",r,{"gems":20},NOW+timedelta(minutes=3))
+
+def test_multi_account_migration_and_limit():
+    r = merge_observation("pokeidle",{},{"gems":0},NOW)
+    for i in range(4):
+        r = merge_observation("pokeidle",r,{"username":f"Player{i}","gems":i},NOW+timedelta(minutes=i+1))
+    assert r["accountCount"] == 4 and r["gems"] == 6
+    with pytest.raises(ValueError):
+        merge_observation("pokeidle",r,{"username":"Fifth","gems":1},NOW+timedelta(minutes=5))
+    prior = merge_observation("pokeidle",{},{"gems":1},NOW)
+    with pytest.raises(ValueError):
+        merge_observation("pokeidle",prior,{"username":"Player","gems":1},NOW+timedelta(minutes=1))

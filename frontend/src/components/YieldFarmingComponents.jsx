@@ -600,6 +600,35 @@ function formatUptime(value) {
   const mins = Math.floor(value / 60);
   return [Math.floor(mins / 1440) + "d", Math.floor(mins % 1440 / 60) + "h", mins % 60 + "m"].join(" ");
 }
+function PokeIdleAccounts({ snapshot }) {
+  const accounts = snapshot?.accounts || [];
+  if (!accounts.length) return <p className="text-xs text-muted-foreground">Waiting for account-aware extension sync.</p>;
+  return <div className="space-y-3">
+    {accounts.slice().sort((a,b) => a.username.localeCompare(b.username)).map(account => {
+      const items = account.rareItems || [];
+      const valued = items.filter(item => item.averageGemPrice != null);
+      const estimate = valued.reduce((sum,item) => sum + item.quantity * item.averageGemPrice * .009, 0);
+      return <section key={account.username} className="rounded-xl border border-border/50 p-3 space-y-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="font-semibold text-sm break-all">{account.username}</h3>
+          <span className="shrink-0 text-xs tabular-nums">{account.gems.toLocaleString()} Gems · {formatCurrency(account.balanceUsd)}</span>
+        </div>
+        <div className="text-xs text-muted-foreground">Last sync: {formatSyncTime(account.lastSyncedAt)}</div>
+        <div className="flex justify-between gap-2 text-xs"><span>Rare items</span><span>{account.rareItemsSeenAt && (!items.length || valued.length) ? "Est. " + formatCurrency(estimate) + (valued.length < items.length ? " (partial)" : "") : "—"}</span></div>
+        {!account.rareItemsSeenAt ? <p className="text-xs text-muted-foreground">Backpack not scanned yet.</p> : !items.length ? <p className="text-xs text-muted-foreground">No rare items in backpack.</p> :
+          <div className="divide-y divide-border/40">
+            {items.map(item => <div key={item.itemId} className="flex justify-between gap-3 py-1.5 text-xs">
+              <div className="min-w-0"><div className="font-medium break-words">{item.name} × {item.quantity.toLocaleString()}</div><div className="text-muted-foreground">{item.averageGemPrice == null ? "No Gem sale price" : item.averageGemPrice.toLocaleString() + " Gems each · 7-day avg."}</div></div>
+              <span className="shrink-0 tabular-nums">{item.averageGemPrice == null ? "—" : formatCurrency(item.quantity * item.averageGemPrice * .009)}</span>
+            </div>)}
+          </div>}
+        {account.rareItemsSeenAt && <p className="text-[10px] text-muted-foreground">Inventory scanned: {formatSyncTime(account.rareItemsSeenAt)}</p>}
+      </section>;
+    })}
+    <p className="text-xs text-muted-foreground">Current rare backpack holdings only; drop origin is not reported. Estimated inventory values are not realized earnings or balance-sheet assets.</p>
+  </div>;
+}
+
 function RewardTrackerPanel({ provider, snapshot }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -627,6 +656,7 @@ function RewardTrackerPanel({ provider, snapshot }) {
       <p className="text-xs text-muted-foreground">Grass points and uptime are not USD income. Unreported time is not assumed online.</p>
     </> : <>
       <div className="text-xl font-semibold">{fmt(snapshot?.gems)} Gems · {snapshot ? formatCurrency(snapshot.balanceUsd) : "—"}</div>
+      <PokeIdleAccounts snapshot={snapshot} />
       <p className="text-xs text-muted-foreground">Withdrawal value: $0.009 per Gem. Marketplace activity: {fmt(snapshot?.salesGems)} Gems in sales · {fmt(snapshot?.purchaseGems)} Gems spent.</p>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div>Lifetime earned <strong className="block text-sm">{!snapshot?.walletHistorySeenAt || snapshot?.lifetimeEarnedUsd == null ? "—" : formatCurrency(snapshot.lifetimeEarnedUsd)}</strong></div>
@@ -2396,4 +2426,5 @@ export {
   ProjectIncomeModal,
   Metric
 };
+
 

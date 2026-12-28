@@ -228,6 +228,24 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
           .map(row => ({name: textField(row.name), status: textField(row.status),
             score: textField(row.score), uptimeSeconds: nonnegative(row.uptimeSeconds)})) : []}
     : null;
+  const accountValues = Array.isArray(pokeidle?.accounts) ? pokeidle.accounts :
+    pokeidle?.accounts && typeof pokeidle.accounts === "object" ? Object.values(pokeidle.accounts) : [];
+  const pokeidleAccounts = accountValues.slice(0, 4)
+    .filter(a => a && typeof a.username === "string" && a.username.trim() &&
+      validStamp(a.lastSyncedAt) && nonnegative(a.gems) !== null && Number.isInteger(a.gems) &&
+      nonnegative(a.balanceUsd) !== null)
+    .map(a => ({
+      username: textField(a.username), gems: a.gems, balanceUsd: a.balanceUsd,
+      lastSyncedAt: a.lastSyncedAt,
+      lifetimeEarnedUsd: nonnegative(a.lifetimeEarnedUsd),
+      walletHistorySeenAt: validStamp(a.walletHistorySeenAt) ? a.walletHistorySeenAt : null,
+      rareItemsSeenAt: validStamp(a.rareItemsSeenAt) ? a.rareItemsSeenAt : null,
+      rareItems: Array.isArray(a.rareItems) ? a.rareItems.slice(0, 500)
+        .filter(i => i && typeof i.itemId === "string" && /^i[0-9]+$/.test(i.itemId) &&
+          typeof i.name === "string" && i.name.trim() && Number.isInteger(i.quantity) && i.quantity > 0)
+        .map(i => ({itemId: i.itemId, name: textField(i.name), quantity: i.quantity,
+          averageGemPrice: nonnegative(i.averageGemPrice)})) : [],
+    }));
   const pokeidleObservation = validStamp(pokeidle?.lastSyncedAt) &&
     nonnegative(pokeidle.gems) !== null && Number.isInteger(pokeidle.gems) &&
     nonnegative(pokeidle.balanceUsd) !== null
@@ -242,7 +260,7 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
         lifetimeNetUsd: typeof pokeidle.lifetimeNetUsd === "number" &&
           Number.isFinite(pokeidle.lifetimeNetUsd) ? pokeidle.lifetimeNetUsd : null,
         walletHistorySeenAt: validStamp(pokeidle.walletHistorySeenAt) ? pokeidle.walletHistorySeenAt : null,
-        walletUnparsedRows: nonnegative(pokeidle.walletUnparsedRows)}
+        walletUnparsedRows: nonnegative(pokeidle.walletUnparsedRows), accounts: pokeidleAccounts}
     : null;
   const nebTodayUsd = observations.neb?.todayUsd;
   const rentalPeriod = period => {
@@ -348,3 +366,4 @@ export function clearBackendEarningsCache(userId, storage) {
     } catch { /* Keep clearing remaining stores. */ }
   }
 }
+

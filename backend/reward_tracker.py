@@ -11,7 +11,7 @@ def numeric(value, name, maximum=1e15):
         raise ValueError("Invalid " + name)
     return value
 
-def merge_observation(provider, previous, payload, observed):
+def _merge_single_observation(provider, previous, payload, observed):
     previous = previous if isinstance(previous, dict) else {}
     stamp = observed.isoformat()
     old_stamp = previous.get("lastSyncedAt")
@@ -119,6 +119,91 @@ def merge_observation(provider, previous, payload, observed):
     return result
 
 
+
+def _rare_items(rows):
+    if not isinstance(rows, list) or len(rows) > 500:
+        raise ValueError("Invalid rare inventory")
+    result = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid rare item")
+        key, name = row.get("itemId"), row.get("name")
+        if not isinstance(key, str) or not re.fullmatch(r"i[0-9]+", key) or key in seen:
+            raise ValueError("Invalid or duplicate rare item ID")
+        if not isinstance(name, str) or not name.strip() or len(name) > 120:
+            raise ValueError("Invalid item name")
+        seen.add(key)
+        qty = numeric(row.get("quantity"), "rare item quantity", 1e9)
+        if int(qty) != qty:
+            raise ValueError("Rare item quantity must be whole")
+        price = row.get("averageGemPrice")
+        if price is not None:
+            price = numeric(price, "rare item average gem price", 1e12)
+        if qty:
+            result.append({"itemId": key, "name": name.strip(),
+                           "quantity": int(qty), "averageGemPrice": price})
+    return result
+
+
+def _aggregate_accounts(accounts):
+    # Keep provider-facing top-level fields compatible with all accounting
+    # consumers; only confirmed wallet credits enter these sums.
+    entries = list(accounts.values())
+    result = {"accounts": accounts, "accountCount": len(entries)}
+    for key in ("gems", "salesGems", "purchaseGems", "depositGems",
+                "withdrawalGems", "pvpRewardGems", "walletUnparsedRows"):
+        result[key] = sum(a.get(key, 0) or 0 for a in entries)
+    result["balanceUsd"] = round(result["gems"] * .009, 6)
+    for key in ("earnedDailyUsd", "netDailyUsd"):
+        totals = {}
+        for account in entries:
+            for day, amount in account.get(key, {}).items():
+                totals[day] = totals.get(day, 0) + amount
+        result[key] = {day: round(amount, 6) for day, amount in totals.items()}
+    result["lifetimeEarnedUsd"] = round(sum(result["earnedDailyUsd"].values()), 6)
+    result["lifetimeNetUsd"] = round(sum(result["netDailyUsd"].values()), 6)
+    for key in ("lastSyncedAt", "walletHistorySeenAt"):
+        stamps = [a[key] for a in entries if a.get(key)]
+        if stamps:
+            result[key] = max(stamps, key=datetime.fromisoformat)
+    return result
+
+
+def merge_observation(provider, previous, payload, observed):
+    previous = previous if isinstance(previous, dict) else {}
+    if provider != "pokeidle":
+        return _merge_single_observation(provider, previous, payload, observed)
+    username = payload.get("username")
+    existing = previous.get("accounts")
+    if username is None:
+        if isinstance(existing, dict):
+            raise ValueError("Update PokeIdle extension: account username required")
+        return _merge_single_observation(provider, previous, payload, observed)
+    if not isinstance(username, str) or not 1 <= len(username.strip()) <= 60 or any(ord(c) < 32 for c in username):
+        raise ValueError("Invalid account username")
+    username = username.strip()
+    identity = username.casefold()
+    accounts = dict(existing) if isinstance(existing, dict) else {}
+    if not isinstance(existing, dict) and previous.get("lastSyncedAt"):
+        # Old observations had no account identifier. Only a truly empty
+        # legacy snapshot can be replaced without assigning it to the wrong user.
+        if previous.get("gems") or previous.get("walletRows") or previous.get("marketRows") or previous.get("lifetimeEarnedUsd"):
+            raise ValueError("Legacy account has unassigned history; contact NAm before enabling multiple accounts")
+    if identity not in accounts and len(accounts) >= 4:
+        raise ValueError("Four PokeIdle accounts already tracked")
+    prior = accounts.get(identity, {})
+    if prior.get("lastSyncedAt") and datetime.fromisoformat(prior["lastSyncedAt"]) >= observed:
+        return previous
+    account = _merge_single_observation(provider, prior, payload, observed)
+    account["username"] = username
+    if payload.get("rareItemsSeen") is True:
+        account["rareItems"] = _rare_items(payload.get("rareItems"))
+        account["rareItemsSeenAt"] = observed.isoformat()
+    accounts[identity] = account
+    return _aggregate_accounts(accounts)
+
+
 def overlay_pokeidle_income(history, tracker, current_month):
     """Project late dated credits without rewriting locked monthly snapshots."""
     if not isinstance(tracker, dict) or not isinstance(tracker.get("earnedDailyUsd"), dict):
@@ -140,3 +225,4 @@ def overlay_pokeidle_income(history, tracker, current_month):
                        "projectTotal": round(row["projectTotal"] + delta, 6),
                        "total": round(row["total"] + delta, 6)}
     return {**history, "months": [rows[k] for k in sorted(rows)]}
+

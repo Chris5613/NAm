@@ -322,3 +322,22 @@ test("invalid or absent reward observations do not become zero or invalidate the
   expect(checked.projectObservations.pokeidle).toBeNull();
   expect(checked.monthTotalUsd).toBe(5.81);
 });
+
+
+test("PokeIdle rare inventories survive cache round-trip with distinct usernames", () => {
+  const data = backend(), stamp = "2026-11-14T15:42:00Z";
+  const account = {username:"Cloud98",lastSyncedAt:stamp,gems:10,balanceUsd:.09,
+    rareItemsSeenAt:stamp,rareItems:[{itemId:"i70000",name:"Boss Token",quantity:1,averageGemPrice:7,secret:"drop"}],
+    walletRows:{secret:{}},lifetimeEarnedUsd:0};
+  data.projectObservations = {pokeidle:{lastSyncedAt:stamp,gems:10,balanceUsd:.09,accounts:{
+    cloud98:account, second:{...account,username:"Second",gems:0,balanceUsd:0,rareItems:[]}
+  }}};
+  const first=validateBackendEarningsSnapshot(data,"2026-11","2026-11-14");
+  const second=validateBackendEarningsSnapshot(first,"2026-11","2026-11-14");
+  expect(first.projectObservations.pokeidle.accounts.length).toBe(2);
+  expect(second.projectObservations.pokeidle.accounts).toEqual(first.projectObservations.pokeidle.accounts);
+  expect(first.projectObservations.pokeidle.accounts[0].rareItems[0].averageGemPrice).toBe(7);
+  expect(first.projectObservations.pokeidle.accounts[0].rareItems[0].secret).toBeUndefined();
+  expect(first.projectObservations.pokeidle.accounts[0].walletRows).toBeUndefined();
+  expect(first.todayTotalUsd).toBe(data.todayTotalUsd);
+});
