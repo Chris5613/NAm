@@ -705,6 +705,15 @@ function ProjectCard({
   const honeygainLive = honeygainSnapshot;
   const honeygainLatest = honeygainLive?.latest;
   const grassEstimate = normalizedPlatform === "grass" ? estimatedGrassNetworkReward(rewardSnapshot?.networkPoints) : null;
+  // The compact PokeIdle card includes priced rare holdings, but the wallet
+  // balance, balance sheet, and dated backend earnings remain separate.
+  const pokePricedItems = normalizedPlatform === "pokeidle" && rewardSnapshot
+    ? (rewardSnapshot.accounts || []).flatMap(account => account.rareItems || [])
+      .filter(item => item.averageGemPrice != null)
+    : [];
+  const pokeRareEstimate = pokePricedItems.reduce(
+    (total, item) => total + item.quantity * item.averageGemPrice * .009, 0);
+
 
 
 
@@ -739,7 +748,7 @@ function ProjectCard({
                 ● {project.autoSynced ? "Online" : normalizedPlatform === "honeygain" ? (honeygainLatest ? "Tracked" : "Pending") : isManualRewardProject ? (rewardFresh ? "Synced" : rewardSnapshot ? "Stale" : "Awaiting sync") : "Offline"}
               </span>
             </div>
-            <div className="mt-0.5 flex min-w-0 items-baseline gap-1.5 tabular-nums"><span className="min-w-0 truncate text-[14px] font-semibold">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? (rewardSnapshot?.networkPoints == null ? "—" : Number(rewardSnapshot.networkPoints).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pts") : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd) : formatCurrency(project.totalBalance)}</span>{normalizedPlatform === "grass" && <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground" title="Historical Stage 2 desktop rate; unconfirmed reward">Est. {grassEstimate == null ? "—" : formatCurrency(grassEstimate)}</span>}</div>
+            <div className="mt-0.5 flex min-w-0 items-baseline gap-1.5 tabular-nums"><span className="min-w-0 truncate text-[14px] font-semibold">{normalizedPlatform === "honeygain" ? (honeygainLatest ? formatCurrency(honeygainLive.balanceUsd) : "—") : normalizedPlatform === "grass" ? (rewardSnapshot?.networkPoints == null ? "—" : Number(rewardSnapshot.networkPoints).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pts") : normalizedPlatform === "pokeidle" && rewardSnapshot ? formatCurrency(rewardSnapshot.balanceUsd + pokeRareEstimate) : formatCurrency(project.totalBalance)}</span>{normalizedPlatform === "grass" && <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground" title="Historical Stage 2 desktop rate; unconfirmed reward">Est. {grassEstimate == null ? "—" : formatCurrency(grassEstimate)}</span>}{normalizedPlatform === "pokeidle" && pokePricedItems.length > 0 && <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground" title="Gem wallet plus estimated value of priced rare items">Est.</span>}</div>
           </div>
           <ChevronRight className={`mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground ${collapsed ? "rotate-90" : ""}`}/>
         </div>
