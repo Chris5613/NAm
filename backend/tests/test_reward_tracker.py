@@ -80,3 +80,41 @@ def test_multi_account_migration_and_limit():
     prior = merge_observation("pokeidle",{},{"gems":1},NOW)
     with pytest.raises(ValueError):
         merge_observation("pokeidle",prior,{"username":"Player","gems":1},NOW+timedelta(minutes=1))
+
+def test_confirmed_drop_backfill_idempotent_and_pacific_date():
+    from backend.reward_tracker import apply_confirmed_pokeidle_drop, overlay_pokeidle_income
+    now = datetime(2026,12,28,0,26,tzinfo=timezone.utc)
+    p = {"username":"Cloud98", "gems":0,"rareItemsSeen":True,
+         "rareItems":[{"itemId":"i70000","name":"Boss Token","quantity":1,"averageGemPrice":7}]}
+    r = merge_observation("pokeidle", {}, p, now)
+    assert r["earnedDailyUsd"] == {}
+    assert apply_confirmed_pokeidle_drop(r, 2) == r
+    r = apply_confirmed_pokeidle_drop(r, 1)
+    assert r["earnedDailyUsd"] == {"2026-12-27": .063}
+    assert r["balanceUsd"] == 0
+    assert apply_confirmed_pokeidle_drop(r, 1) == r
+    r = merge_observation("pokeidle",r,p,now+timedelta(minutes=1))
+    assert r["lifetimeEarnedUsd"] == .063
+    assert len(r["accounts"]["cloud98"]["rareDropLots"]) == 1
+    r = merge_observation("pokeidle",r,{**p,"rareItems":[],"gems":7,
+        "walletRows":[{"id":"a"*64,"kind":"sale","gems":7,"at":(now+timedelta(days=1)).isoformat()}]},now+timedelta(days=1))
+    assert r["earnedDailyUsd"] == {"2026-12-27": .063}
+    assert r["balanceUsd"] == .063
+    assert overlay_pokeidle_income({"months":[]},r,"2026-12")["months"][0]["sources"]["PokeIdle"] == .063
+
+
+def test_future_rare_drop_quantity_not_price_and_purchase_not_income():
+    def payload(qty,price=7,**extra):
+        return {"username":"A","gems":0,"rareItemsSeen":True,
+          "rareItems":[{"itemId":"i70000","name":"Boss Token","quantity":qty,"averageGemPrice":price}] if qty else [],**extra}
+    r=merge_observation("pokeidle",{},payload(2),NOW)
+    assert r["earnedDailyUsd"] == {}
+    r=merge_observation("pokeidle",r,payload(3),NOW+timedelta(minutes=1))
+    assert r["earnedDailyUsd"] == {"2026-12-26": .063}
+    r=merge_observation("pokeidle",r,payload(3,9),NOW+timedelta(minutes=2))
+    assert r["lifetimeEarnedUsd"] == .063
+    r=merge_observation("pokeidle",r,payload(4,9,marketRows=[{"id":"d"*64,"kind":"purchase","gems":9,"at":(NOW+timedelta(minutes=2)).isoformat()}]),NOW+timedelta(minutes=3))
+    assert r["lifetimeEarnedUsd"] == .063
+    r=merge_observation("pokeidle",r,{"username":"A","gems":0},NOW+timedelta(minutes=4))
+    assert r["accounts"]["a"]["rareItems"][0]["quantity"] == 4
+    assert r["lifetimeEarnedUsd"] == .063

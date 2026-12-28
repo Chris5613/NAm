@@ -38,7 +38,7 @@ from ..crypto_dashboard_snapshot import crypto_dashboard_snapshot
 from ..bitcoin_valuation import wallet_evidence, combine_crypto_valuation
 from ..provider_stats import current_keys, provider_stats, rollercoin_stats
 from ..provider_monthly_income import monthly_provider_income
-from ..reward_tracker import overlay_pokeidle_income
+from ..reward_tracker import overlay_pokeidle_income, apply_confirmed_pokeidle_drop
 from ..financial_current_journal import current_financial_ledger
 from ..financial_close_readiness import financial_close_readiness
 from ..financial_historical_ledger import (historical_trial_balance, persisted_historical_trial_inputs,
@@ -301,7 +301,7 @@ async def neb_holding(user):
 
 def setting(db: Session, uid: int, key: str) -> Any:
     row = db.scalar(select(Setting).where(Setting.user_id == uid, Setting.key == key))
-    return row.value if row else None
+    return apply_confirmed_pokeidle_drop(row.value, uid) if row and key == "pokeidle_tracker_observation_v1" else (row.value if row else None)
 
 
 def save_setting(db: Session, uid: int, key: str, value: Any) -> None:
@@ -1613,7 +1613,7 @@ async def source_owned_income_history(
     project_rows = project_history_rows(projects, per_project)
     # Keep provider projections entirely server-owned.
     trackers = {
-        name: saved.get(key) or {} for name, key in tracker_keys.items()
+        name: (apply_confirmed_pokeidle_drop(saved.get(key), user.id) if name == "pokeidle" else saved.get(key)) or {} for name, key in tracker_keys.items()
     }
     prefix = "yield_server_daily_income_" + month + "-"
     dated = {
@@ -2031,3 +2031,4 @@ def receive_reward_tracker(provider: str, payload: dict, authorization: str = He
     save_setting(db, uid, key, result)
     db.commit()
     return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"]}
+

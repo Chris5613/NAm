@@ -1,5 +1,6 @@
 """Read-only provider observations and dated PokeIdle wallet-credit accounting."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
+from copy import deepcopy
 from math import isfinite
 from zoneinfo import ZoneInfo
 import re
@@ -146,6 +147,129 @@ def _rare_items(rows):
     return result
 
 
+def _apply_drop_income(account):
+    """Accrued inventory drops plus realized wallet credits, counted once."""
+    earned, net, drops = {}, {}, {}
+    for day, v in account.get("walletDaily", {}).items():
+        earned[day] = (v["sale"] + v["pvp"] + v["reward"]) * .009
+        net[day] = earned[day] - v["purchase"] * .009
+    for lot in account.get("rareDropLots", []):
+        # Once sold, keep the realized amount on its original acquisition date.
+        value = ((lot["quantity"] - lot.get("sold", 0)) * lot["unitGems"] +
+                 lot.get("settledGems", 0)) * .009
+        day = lot["date"]
+        drops[day] = drops.get(day, 0) + value
+        earned[day] = earned.get(day, 0) + value
+        net[day] = net.get(day, 0) + value
+    for event_id, amount in account.get("rareSaleAllocations", {}).items():
+        row = account.get("walletRows", {}).get(event_id)
+        if row and row["kind"] == "sale":
+            day = row["date"]
+            credit = min(amount, row["gems"]) * .009
+            earned[day] = earned.get(day, 0) - credit
+            net[day] = net.get(day, 0) - credit
+    account["dropDailyUsd"] = {d: round(v, 6) for d, v in drops.items()}
+    account["earnedDailyUsd"] = {d: round(max(0, v), 6) for d, v in earned.items() if round(v, 6) > 0}
+    account["netDailyUsd"] = {d: round(v, 6) for d, v in net.items()}
+    account["lifetimeEarnedUsd"] = round(sum(account["earnedDailyUsd"].values()), 6)
+    account["lifetimeNetUsd"] = round(sum(account["netDailyUsd"].values()), 6)
+    return account
+
+
+def _update_rare_drops(prior, account, inventory, observed):
+    day = observed.astimezone(PACIFIC).date().isoformat()
+    lots = deepcopy(prior.get("rareDropLots", []))
+    allocations = dict(prior.get("rareSaleAllocations", {}))
+    # Only complete backpack snapshots establish quantity changes. Price
+    # changes alone don't earn anything, and initial holdings are a baseline.
+    old_inventory = prior.get("rareItems")
+    wallet = account.get("walletRows", {})
+    market = account.get("marketRows", {})
+    old_wallet_ids = set(prior.get("rareWalletIds", prior.get("walletRows", {})))
+    old_market_ids = set(prior.get("rareMarketIds", prior.get("marketRows", {})))
+    new_wallet = {k:v for k,v in wallet.items() if k not in old_wallet_ids}
+    new_market = {k:v for k,v in market.items() if k not in old_market_ids}
+    if prior.get("rareItemsSeenAt") and isinstance(old_inventory, list):
+        before = {i["itemId"]: i["quantity"] for i in old_inventory}
+        after = {i["itemId"]: i for i in inventory}
+        purchases = any(r["kind"] == "purchase" for r in [*new_wallet.values(), *new_market.values()])
+        for item in inventory:
+            change = item["quantity"] - before.get(item["itemId"], 0)
+            if change > 0 and not purchases and item["averageGemPrice"] is not None:
+                lots.append({"itemId":item["itemId"], "name":item["name"],
+                             "date":day, "quantity":change, "held":change,
+                             "unitGems":item["averageGemPrice"], "source":"estimated-inventory-increase"})
+        for item_id, old_qty in before.items():
+            # Consume pre-existing unrecognized inventory first to avoid
+            # attributing its sale to a later tracked drop.
+            known = sum(lot["held"] for lot in lots if lot["itemId"] == item_id)
+            removed = max(0, old_qty - after.get(item_id, {}).get("quantity", 0))
+            removed = max(0, removed - max(0, old_qty - known))
+            for lot in lots:
+                if not removed: break
+                if lot["itemId"] != item_id or not lot["held"]: continue
+                qty = min(removed, lot["held"])
+                lot["held"] -= qty
+                lot["pending"] = lot.get("pending", 0) + qty
+                lot["removedDate"] = day
+                removed -= qty
+    # Retain unmatched sales briefly for asynchronous wallet/backpack reads.
+    candidates = dict(prior.get("rareSaleCandidates", {}))
+    for k, row in new_wallet.items():
+        if row["kind"] == "sale":
+            candidates[k] = row
+    candidates = {k:v for k,v in candidates.items()
+                  if 0 <= (date.fromisoformat(day) - date.fromisoformat(v["date"])).days <= 1
+                  and k not in allocations}
+    pending = [l for l in lots if l.get("pending", 0) and
+               0 <= (date.fromisoformat(day) - date.fromisoformat(l["removedDate"])).days <= 1]
+    # Wallet credits do not identify the item. Only reconcile a plausible
+    # single-item, single-sale match; ambiguous credits remain independent.
+    if len({l["itemId"] for l in pending}) == 1 and len(candidates) == 1:
+        event_id, sale = next(iter(candidates.items()))
+        qty = sum(l["pending"] for l in pending)
+        estimated = sum(l["pending"] * l["unitGems"] for l in pending)
+        if qty and estimated > 0 and .5 * estimated <= sale["gems"] <= 2 * estimated:
+            for lot in pending:
+                count = lot.pop("pending")
+                lot["sold"] = lot.get("sold", 0) + count
+                lot["settledGems"] = lot.get("settledGems", 0) + sale["gems"] * count / qty
+            allocations[event_id] = sale["gems"]
+            candidates.pop(event_id)
+    account["rareDropLots"] = lots
+    account["rareSaleAllocations"] = allocations
+    account["rareSaleCandidates"] = candidates
+    account["rareWalletIds"] = list(wallet)
+    account["rareMarketIds"] = list(market)
+
+
+def apply_confirmed_pokeidle_drop(tracker, user_id):
+    """One-time confirmed correction for the recorded Dec 27 Boss Token."""
+    if user_id != 1 or not isinstance(tracker, dict):
+        return tracker
+    accounts = tracker.get("accounts")
+    if not isinstance(accounts, dict) or "cloud98" not in accounts:
+        return tracker
+    prior = accounts["cloud98"]
+    if prior.get("confirmedDec27BossToken") or not prior.get("rareItemsSeenAt"):
+        return tracker
+    account = deepcopy(prior)
+    item = next((i for i in account.get("rareItems", []) if i["itemId"] == "i70000"), None)
+    # The user explicitly confirmed one drop; 7 Gems was independently
+    # observed in this account's 2026-12-27 Pacific backpack snapshot.
+    account.setdefault("rareDropLots", []).append({
+        "itemId":"i70000", "name":"Boss Token", "date":"2026-12-27",
+        "quantity":1, "held":1 if item and item["quantity"] else 0,
+        "unitGems":7, "source":"user-confirmed-drop"})
+    account["confirmedDec27BossToken"] = True
+    if not account.get("rareWalletIds"):
+        account["rareWalletIds"] = list(account.get("walletRows", {}))
+    if not account.get("rareMarketIds"):
+        account["rareMarketIds"] = list(account.get("marketRows", {}))
+    _apply_drop_income(account)
+    return _aggregate_accounts({**accounts, "cloud98":account})
+
+
 def _aggregate_accounts(accounts):
     # Keep provider-facing top-level fields compatible with all accounting
     # consumers; only confirmed wallet credits enter these sums.
@@ -155,7 +279,7 @@ def _aggregate_accounts(accounts):
                 "withdrawalGems", "pvpRewardGems", "walletUnparsedRows"):
         result[key] = sum(a.get(key, 0) or 0 for a in entries)
     result["balanceUsd"] = round(result["gems"] * .009, 6)
-    for key in ("earnedDailyUsd", "netDailyUsd"):
+    for key in ("earnedDailyUsd", "netDailyUsd", "dropDailyUsd"):
         totals = {}
         for account in entries:
             for day, amount in account.get(key, {}).items():
@@ -198,8 +322,11 @@ def merge_observation(provider, previous, payload, observed):
     account = _merge_single_observation(provider, prior, payload, observed)
     account["username"] = username
     if payload.get("rareItemsSeen") is True:
-        account["rareItems"] = _rare_items(payload.get("rareItems"))
+        inventory = _rare_items(payload.get("rareItems"))
+        _update_rare_drops(prior, account, inventory, observed)
+        account["rareItems"] = inventory
         account["rareItemsSeenAt"] = observed.isoformat()
+    _apply_drop_income(account)
     accounts[identity] = account
     return _aggregate_accounts(accounts)
 

@@ -625,7 +625,7 @@ function PokeIdleAccounts({ snapshot }) {
         {account.rareItemsSeenAt && <p className="text-[10px] text-muted-foreground">Inventory scanned: {formatSyncTime(account.rareItemsSeenAt)}</p>}
       </section>;
     })}
-    <p className="text-xs text-muted-foreground">Current rare backpack holdings only; drop origin is not reported. Estimated inventory values are not realized earnings or balance-sheet assets.</p>
+    <p className="text-xs text-muted-foreground">New rare-item quantity increases are counted as estimated earnings when no purchase is observed. Existing items and price changes are not new earnings. Inventory estimates are not wallet balances.</p>
   </div>;
 }
 
@@ -659,14 +659,14 @@ function RewardTrackerPanel({ provider, snapshot }) {
       <PokeIdleAccounts snapshot={snapshot} />
       <p className="text-xs text-muted-foreground">Withdrawal value: $0.009 per Gem. Marketplace activity: {fmt(snapshot?.salesGems)} Gems in sales · {fmt(snapshot?.purchaseGems)} Gems spent.</p>
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <div>Lifetime earned <strong className="block text-sm">{!snapshot?.walletHistorySeenAt || snapshot?.lifetimeEarnedUsd == null ? "—" : formatCurrency(snapshot.lifetimeEarnedUsd)}</strong></div>
-        <div>Net after recorded purchases <strong className="block text-sm">{!snapshot?.walletHistorySeenAt || snapshot?.lifetimeNetUsd == null ? "—" : formatCurrency(snapshot.lifetimeNetUsd)}</strong></div>
+        <div>Lifetime earned <strong className="block text-sm">{snapshot?.lifetimeEarnedUsd == null ? "—" : formatCurrency(snapshot.lifetimeEarnedUsd)}</strong></div>
+        <div>Net after recorded purchases <strong className="block text-sm">{snapshot?.lifetimeNetUsd == null ? "—" : formatCurrency(snapshot.lifetimeNetUsd)}</strong></div>
         <div>Deposits <strong className="block">{fmt(snapshot?.depositGems)} Gems</strong></div>
         <div>Withdrawals <strong className="block">{fmt(snapshot?.withdrawalGems)} Gems</strong></div>
         <div>PvP rewards <strong className="block">{fmt(snapshot?.pvpRewardGems)} Gems</strong></div>
         <div>Wallet history <strong className="block">{snapshot?.walletHistorySeenAt ? new Date(snapshot.walletHistorySeenAt).toLocaleString() : "Not scanned"}</strong></div>
       </div>
-      <p className="text-xs text-muted-foreground">Only dated wallet sale credits and rewards enter income. Deposits, withdrawals and purchases are separate.{snapshot?.walletUnparsedRows > 0 ? " " + snapshot.walletUnparsedRows + " unrecognized wallet rows excluded." : ""}</p>
+      <p className="text-xs text-muted-foreground">Income includes dated wallet credits and estimated rare drops. Plausibly matched sales replace the drop estimate rather than counting both. Deposits, withdrawals and purchases are separate.{snapshot?.walletUnparsedRows > 0 ? " " + snapshot.walletUnparsedRows + " unrecognized wallet rows excluded." : ""}</p>
     </>}
     <p className="text-xs text-muted-foreground">{snapshot?.lastSyncedAt ? "Last sync: " + new Date(snapshot.lastSyncedAt).toLocaleString() : "Waiting for first extension reading"}</p>
     <Button size="sm" variant="outline" disabled={busy} onClick={pair}>Pair extension</Button>
@@ -707,7 +707,7 @@ function ProjectCard({
   const hidePayback =
     isLulo ||
     normalizedPlatform ===
-      "loopscale";
+      "loopscale" || normalizedPlatform === "pokeidle";
   const isManualRewardProject = ["grass", "pokeidle"].includes(normalizedPlatform);
   // Grass is intentionally observed only once daily; PokeIdle every five minutes.
   const rewardAge = Date.now() - Date.parse(rewardSnapshot?.lastSyncedAt || "");

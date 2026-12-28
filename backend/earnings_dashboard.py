@@ -146,7 +146,7 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
 
     poke_daily = mapping(mapping(trackers.get("PokeIdle")).get("earnedDailyUsd"))
     if day in poke_daily:
-        overwrite("PokeIdle", poke_daily[day], "dated-pokeidle-wallet-credit")
+        overwrite("PokeIdle", poke_daily[day], "dated-pokeidle-drop-and-wallet" if mapping(mapping(trackers.get("PokeIdle")).get("dropDailyUsd")).get(day, 0) else "dated-pokeidle-wallet-credit")
     else:
         # Do not interpret a browser wallet balance delta as income.
         sources.pop("PokeIdle", None)
