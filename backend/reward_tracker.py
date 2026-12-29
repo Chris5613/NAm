@@ -208,6 +208,7 @@ def _update_rare_drops(prior, account, inventory, observed):
     day = observed.astimezone(PACIFIC).date().isoformat()
     lots = deepcopy(prior.get("rareDropLots", []))
     allocations = dict(prior.get("rareSaleAllocations", {}))
+    notifications = list(prior.get("dropNotifications", []))
     # Only complete backpack snapshots establish quantity changes. Price
     # changes alone don't earn anything, and initial holdings are a baseline.
     old_inventory = prior.get("rareItems")
@@ -223,10 +224,16 @@ def _update_rare_drops(prior, account, inventory, observed):
         purchases = any(r["kind"] == "purchase" for r in [*new_wallet.values(), *new_market.values()])
         for item in inventory:
             change = item["quantity"] - before.get(item["itemId"], 0)
+            if change > 0 and not purchases:
+                notifications.append({"id": observed.isoformat() + ":" + item["itemId"],
+                    "itemId":item["itemId"], "name":item["name"], "quantity":change,
+                    "at":observed.isoformat(), "date":day, "pcName":account.get("pcName"),
+                    "unitGems":item["averageGemPrice"], "source":"estimated-inventory-increase"})
             if change > 0 and not purchases and item["averageGemPrice"] is not None:
                 lots.append({"itemId":item["itemId"], "name":item["name"],
                              "date":day, "quantity":change, "held":change,
-                             "unitGems":item["averageGemPrice"], "source":"estimated-inventory-increase"})
+                             "unitGems":item["averageGemPrice"], "source":"estimated-inventory-increase",
+                             "detectedAt":observed.isoformat()})
         for item_id, old_qty in before.items():
             # Consume pre-existing unrecognized inventory first to avoid
             # attributing its sale to a later tracked drop.
@@ -265,6 +272,7 @@ def _update_rare_drops(prior, account, inventory, observed):
             allocations[event_id] = sale["gems"]
             candidates.pop(event_id)
     account["rareDropLots"] = lots
+    account["dropNotifications"] = notifications[-2000:]
     account["rareSaleAllocations"] = allocations
     account["rareSaleCandidates"] = candidates
     account["rareWalletIds"] = list(wallet)
@@ -342,13 +350,18 @@ def merge_observation(provider, previous, payload, observed):
         # legacy snapshot can be replaced without assigning it to the wrong user.
         if previous.get("gems") or previous.get("walletRows") or previous.get("marketRows") or previous.get("lifetimeEarnedUsd"):
             raise ValueError("Legacy account has unassigned history; contact NAm before enabling multiple accounts")
-    if identity not in accounts and len(accounts) >= 4:
-        raise ValueError("Four PokeIdle accounts already tracked")
+    if identity not in accounts and len(accounts) >= 8:
+        raise ValueError("Eight PokeIdle accounts already tracked")
     prior = accounts.get(identity, {})
     if prior.get("lastSyncedAt") and datetime.fromisoformat(prior["lastSyncedAt"]) >= observed:
         return previous
     account = _merge_single_observation(provider, prior, payload, observed)
     account["username"] = username
+    if "pcName" in payload:
+        pc = payload["pcName"]
+        if not isinstance(pc, str) or not 1 <= len(pc.strip()) <= 60 or any(ord(c) < 32 for c in pc):
+            raise ValueError("Invalid PC name")
+        account["pcName"] = pc.strip()
     if payload.get("rareItemsSeen") is True:
         inventory = _rare_items(payload.get("rareItems"))
         _update_rare_drops(prior, account, inventory, observed)
