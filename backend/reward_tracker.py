@@ -279,7 +279,7 @@ def _update_rare_drops(prior, account, inventory, observed):
     account["rareMarketIds"] = list(market)
 
 
-def apply_confirmed_pokeidle_drop(tracker, user_id):
+def _apply_confirmed_boss_token(tracker, user_id):
     """One-time confirmed correction for the recorded Dec 27 Boss Token."""
     if user_id != 1 or not isinstance(tracker, dict):
         return tracker
@@ -302,6 +302,42 @@ def apply_confirmed_pokeidle_drop(tracker, user_id):
         account["rareWalletIds"] = list(account.get("walletRows", {}))
     if not account.get("rareMarketIds"):
         account["rareMarketIds"] = list(account.get("marketRows", {}))
+    _apply_drop_income(account)
+    return _aggregate_accounts({**accounts, "cloud98":account})
+
+
+def apply_confirmed_pokeidle_drop(tracker, user_id):
+    tracker = _apply_confirmed_boss_token(tracker, user_id)
+    if user_id != 1 or not isinstance(tracker, dict):
+        return tracker
+    accounts = tracker.get("accounts", {})
+    prior = accounts.get("cloud98", {})
+    # User-supplied Dec 28 Pacific screenshot shows the seven-day
+    # RMT average of 143 Gems for this newly detected Key Fragment.
+    # Bind the correction to its recorded event and never book it twice.
+    event_id = "2026-12-29T07:19:31.242000+00:00:i70011"
+    event = next((e for e in prior.get("dropNotifications", []) if e.get("id") == event_id), None)
+    item = next((i for i in prior.get("rareItems", []) if i["itemId"] == "i70011"), None)
+    if not event or event.get("unitGems") is not None or not item:
+        return tracker
+    if item["quantity"] < event["quantity"] or any(
+        l.get("detectedAt") == event["at"] and l["itemId"] == "i70011"
+        for l in prior.get("rareDropLots", [])
+    ):
+        return tracker
+    if sum(l["held"] for l in prior.get("rareDropLots", []) if l["itemId"] == "i70011") + event["quantity"] > item["quantity"]:
+        return tracker
+    account = deepcopy(prior)
+    for i in account["rareItems"]:
+        if i["itemId"] == "i70011" and i.get("averageGemPrice") is None:
+            i["averageGemPrice"] = 143
+    for e in account["dropNotifications"]:
+        if e["id"] == event_id:
+            e["unitGems"] = 143
+    account.setdefault("rareDropLots", []).append({
+        "itemId":"i70011", "name":"Key Fragment", "date":event["date"],
+        "quantity":event["quantity"], "held":event["quantity"], "unitGems":143,
+        "source":"estimated-inventory-increase", "detectedAt":event["at"]})
     _apply_drop_income(account)
     return _aggregate_accounts({**accounts, "cloud98":account})
 
@@ -375,6 +411,14 @@ def merge_observation(provider, previous, payload, observed):
             for item in inventory:
                 if item["averageGemPrice"] is None:
                     item["averageGemPrice"] = prices.get(item["itemId"])
+        # Read-only sockets may supply quantities without market prices.
+        # Retain a reported price first; the Dec 28 observed RMT quote
+        # is a fallback until a fresh market price is provided.
+        for item in inventory:
+            if item["itemId"] == "i70011" and item["averageGemPrice"] is None:
+                last = next((i.get("averageGemPrice") for i in prior.get("rareItems", [])
+                             if i["itemId"] == "i70011" and i.get("averageGemPrice") is not None), None)
+                item["averageGemPrice"] = last if last is not None else 143
         _update_rare_drops(prior, account, inventory, observed)
         account["rareItems"] = inventory
         account["rareItemsSeenAt"] = observed.isoformat()
