@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { api, authApi } from "@/lib/apiClient";
+import { authApi } from "@/lib/apiClient";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
-import { pokeIdleEndpoint, visiblePokeIdleAccounts, pokeIdleDropFeed, unreadPokeIdleQuantity, usePokeIdleAcknowledged } from "@/lib/pokeIdleNotifications";
+import { usePokeIdleSnapshot } from "@/lib/pokeIdleNotifications";
 import { Home, CreditCard, LogOut, KeyRound, Zap, Menu, X, LayoutDashboard, FileText, Gamepad2 } from "lucide-react";
 
 const mainLinks = [{ to: "/", label: "Home", Icon: Home }, { to: "/spending", label: "Spending", Icon: CreditCard }];
@@ -37,37 +37,9 @@ export default function Sidebar() {
     }
   };
   const { user, logout } = useAuth();
-  const userId = user?.id;
-  const [acknowledged] = usePokeIdleAcknowledged(userId);
-  const [dropState, setDropState] = useState({userId:null, feed:[]});
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false, busy = false;
-    const refresh = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        const data = await api.get(pokeIdleEndpoint + "?_=" + Date.now());
-        if (!cancelled) setDropState({userId, feed:pokeIdleDropFeed(visiblePokeIdleAccounts(data))});
-      } catch {} finally { busy = false; }
-    };
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    const visibility = () => { if (document.visibilityState === "visible") refresh(); };
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
-    document.addEventListener("visibilitychange", visibility);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("online", refresh);
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, [userId]);
-  const unreadQuantity = dropState.userId === userId ? unreadPokeIdleQuantity(dropState.feed, acknowledged) : 0;
+  const {unreadQuantity} = usePokeIdleSnapshot();
   const linkStyle = ({ isActive }) => "flex h-9 items-center gap-3 rounded-md px-3 text-[13px] transition-colors " + (isActive ? "bg-[#1c1d20] font-medium text-white" : "text-[#999da6] hover:bg-white/[0.05] hover:text-white");
-  const renderNavLink = ({to,label,Icon}) => <NavLink key={to} end={to === "/"} to={to} onClick={() => setMobileOpen(false)} className={linkStyle} data-testid={"nav-" + (label === "Home" ? "net-worth" : label.toLowerCase().replace(/\s+/g,"-"))}><Icon className="h-4 w-4 shrink-0" strokeWidth={1.65}/>{label}{to === "/pokeidle" && unreadQuantity > 0 && <span data-testid="pokeidle-unread-badge" aria-label={unreadQuantity + " unread rare items"} className="ml-auto rounded-full bg-[#d9af43]/20 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#fbd978]">+{unreadQuantity}</span>}</NavLink>;
+  const renderNavLink = ({to,label,Icon}) => <NavLink key={to} end={to === "/"} to={to} onClick={() => setMobileOpen(false)} className={linkStyle} data-testid={"nav-" + (label === "Home" ? "net-worth" : label.toLowerCase().replace(/\s+/g,"-"))}><Icon className="h-4 w-4 shrink-0" strokeWidth={1.65}/>{label}{to === "/pokeidle" && unreadQuantity > 0 && <span data-testid="pokeidle-unread-badge" aria-label={unreadQuantity + " unread rare items"} className="ml-auto shrink-0 rounded-full bg-[#d9af43] px-2 py-0.5 text-xs font-bold tabular-nums text-[#17130a]">+{unreadQuantity}</span>}</NavLink>;
   return <>
     <button
       type="button"
@@ -77,6 +49,7 @@ export default function Sidebar() {
       className="fixed left-3 top-3 z-[60] flex h-10 w-10 items-center justify-center rounded-lg border border-[#2a2d33] bg-[#101114]/95 text-white shadow-lg backdrop-blur lg:hidden"
     >
       {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+      {!mobileOpen && unreadQuantity > 0 && <span aria-label={unreadQuantity + " unread rare items"} className="absolute -right-2 -top-2 rounded-full bg-[#d9af43] px-1.5 py-0.5 text-[10px] font-bold text-[#17130a]">+{unreadQuantity}</span>}
     </button>
     {mobileOpen && <button type="button" aria-label="Close navigation overlay" onClick={() => setMobileOpen(false)} className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[1px] lg:hidden" />}
     <aside data-testid="sidebar" className={`fixed inset-y-0 left-0 z-50 flex w-[240px] flex-col border-r border-[#23252a] bg-[#090a0b] transition-transform duration-200 ease-out lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
