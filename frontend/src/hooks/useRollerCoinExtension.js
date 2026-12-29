@@ -1,5 +1,6 @@
 import { ROLLERCOIN_COINS, trackedRollerCoins, readRollerCoinSelection, ROLLERCOIN_SELECTION_KEY, updateRollerCoinCoinWallet } from "@/lib/rollerCoinCoins";
-import { remoteStorage, subscribe } from "@/lib/serverStore";
+import { remoteStorage, subscribe, refreshSetting } from "@/lib/serverStore";
+import { api } from "@/lib/apiClient";
 import { createContext, createElement, useContext, useCallback, useEffect, useRef, useState } from "react";
 import {
   getCurrentMonthKey,
@@ -235,13 +236,30 @@ function useRollerCoinExtensionController() {
     return unsubscribe;
   }, []);
   const extensionSelectionRef = useRef(false);
+  const walletReceipts = useRef(new Map());
   const importRollerCoinPayload = useCallback(payload => {
     if (payload?.currency && String(payload.currency).toUpperCase() !== "TRX") {
-      persistRollerCoinPayload(payload);
-      if (trackedCoinsRef.current.includes(String(payload.currency).toUpperCase())) {
-        setRollerCoinSyncing(false);
-        setRollerCoinMessage(payload.currency + " wallet synced.");
-      }
+      const coin = String(payload.currency).toUpperCase();
+      const stamp = Date.parse(payload.balance_synced_at || "");
+      if (!Number.isFinite(stamp) || stamp <= (walletReceipts.current.get(coin) || 0)) return;
+      walletReceipts.current.set(coin, stamp);
+      // Save the raw snapshot, not a browser-computed replacement tracker.
+      // The backend owns the anchor and rejects duplicate/out-of-order reads.
+      api.post("/api/project-tracking/rollercoin/wallet", payload)
+        .then(() => refreshSetting(ROLLERCOIN_TRACKER_KEY))
+        .then(() => {
+          if (trackedCoinsRef.current.includes(coin)) {
+            setRollerCoinSyncing(false);
+            setRollerCoinMessage(coin + " wallet synced.");
+          }
+        })
+        .catch(error => {
+          if (walletReceipts.current.get(coin) === stamp) walletReceipts.current.delete(coin);
+          if (trackedCoinsRef.current.includes(coin)) {
+            setRollerCoinSyncing(false);
+            setRollerCoinMessage(coin + " wallet save failed: " + error.message);
+          }
+        });
       return;
     }
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
@@ -286,7 +304,7 @@ function useRollerCoinExtensionController() {
     );
 
     const now = Date.now();
-    if (now - lastRollerCoinWalletRequestRef.current >= 600000) {
+    if (now - lastRollerCoinWalletRequestRef.current >= 60000) {
       lastRollerCoinWalletRequestRef.current = now;
       window.postMessage(
         { source: "rollercoin-app", type: "SYNC_WALLET" },
@@ -419,10 +437,13 @@ function useRollerCoinExtensionController() {
     const poll = window.setInterval(requestRollerCoinLatest, 60000);
     const handleFocus = () => requestRollerCoinLatest();
     window.addEventListener("focus", handleFocus);
+    const onVisible = () => { if (!document.hidden) requestRollerCoinLatest(); };
+    document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       window.removeEventListener("message", handleMessage);
       window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", onVisible);
       window.clearTimeout(firstRequest);
       window.clearTimeout(secondRequest);
       window.clearInterval(poll);
