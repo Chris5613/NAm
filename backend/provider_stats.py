@@ -259,7 +259,7 @@ def rollercoin_stats(tracker: dict, today: str, month: str) -> dict:
         "currentTrxBalance": current_trx,
         "currentBalanceUsd": current_usd,
         "liveTrxPrice": price,
-        "lastSyncedAt": tracker.get("balanceSyncedAt") or tracker.get("lastSyncedAt") or None,
+        "lastSyncedAt": max((stamp for stamp in [tracker.get("balanceSyncedAt"), tracker.get("lastSyncedAt"), *[obj(wallet).get("syncedAt") for wallet in obj(tracker.get("coinWallets")).values()]] if isinstance(stamp, str) and stamp), default=None),
         "transactionCount": len(daily_rows),
     }
 
