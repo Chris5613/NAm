@@ -66,7 +66,7 @@ def _merge_single_observation(provider, previous, payload, observed):
         daily[day]["observedAt"] = stamp
         result["daily"] = dict(sorted(daily.items())[-400:])
     elif provider == "pokeidle":
-        gems = numeric(payload.get("gems"), "gems", 1e12)
+        gems = numeric(payload.get("gems", previous.get("gems", 0)) if payload.get("rareItemsPartial") is True else payload.get("gems"), "gems", 1e12)
         if int(gems) != gems:
             raise ValueError("Gems must be a whole number")
         result.update(gems=gems, balanceUsd=round(gems * 0.009, 6))
@@ -364,6 +364,17 @@ def merge_observation(provider, previous, payload, observed):
         account["pcName"] = pc.strip()
     if payload.get("rareItemsSeen") is True:
         inventory = _rare_items(payload.get("rareItems"))
+        if payload.get("rareItemsPartial") is True:
+            allowed = {"i70000", "i70011", "i70012", "i70013", "i70018"}
+            rows = payload["rareItems"]
+            if any(row["itemId"] not in allowed for row in rows):
+                raise ValueError("Invalid Outland item")
+            touched = {row["itemId"] for row in rows}
+            inventory = [dict(item) for item in prior.get("rareItems", []) if item["itemId"] in allowed and item["itemId"] not in touched] + inventory
+            prices = {item["itemId"]: item.get("averageGemPrice") for item in prior.get("rareItems", [])}
+            for item in inventory:
+                if item["averageGemPrice"] is None:
+                    item["averageGemPrice"] = prices.get(item["itemId"])
         _update_rare_drops(prior, account, inventory, observed)
         account["rareItems"] = inventory
         account["rareItemsSeenAt"] = observed.isoformat()
