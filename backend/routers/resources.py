@@ -19,6 +19,7 @@ from ..project_writes import plan_project_changes, ProjectConflict
 from ..server_owned_settings import is_server_owned_setting
 from ..kryptex_setting_guard import merge_legacy_kryptex_setting
 from ..rollercoin_coins import TRACKED_COINS_KEY, normalize_tracked_coins
+from ..rollercoin_wallet_observations import merge_legacy_wallets, TRACKER as ROLLERCOIN_TRACKER_KEY
 from ..monthly_snapshot_guard import guard_monthly_snapshots
 from ..journal_guard import guard_journal_write
 from ..legacy_income_reconciliation import confirmed_november_sources
@@ -349,6 +350,8 @@ async def patch_setting(key: str, payload: dict[str, Any], user: User = Depends(
             after = guard_journal_write(current, after, closes, business_months)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if key == ROLLERCOIN_TRACKER_KEY:
+        after = merge_legacy_wallets(current, after)
     if key == "project_income_kryptex_tracker_v1":
         after = merge_legacy_kryptex_setting(current, after)
     elif key == "yield_monthly_snapshots_v1":
