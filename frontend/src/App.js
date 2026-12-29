@@ -13,6 +13,7 @@ import YieldFarmingPage from "@/pages/YieldFarmingPage";
 import ProjectBreakEvenPage from "@/pages/ProjectBreakEvenPage";
 import HardwarePaybackPage from "@/pages/HardwarePaybackPage";
 import MiningPowerPage from "@/pages/MiningPowerPage";
+import PokeIdlePage from "@/pages/PokeIdlePage";
 import SideHustleDashboard from "@/pages/SideHustleDashboard";
 import FinancialsPage from "@/pages/FinancialsPage";
 import { Toaster } from "@/components/ui/sonner";
@@ -121,6 +122,7 @@ function App() {
               <Route path="/project-break-even" element={<ProjectBreakEvenPage />} />
               <Route path="/hardware-payback" element={<HardwarePaybackPage />} />
               <Route path="/mining-power" element={<MiningPowerPage />} />
+              <Route path="/pokeidle" element={<PokeIdlePage />} />
 
               <Route
   path="/doordash"
