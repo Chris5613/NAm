@@ -3,10 +3,10 @@ import { toast } from "sonner";
 import { authApi } from "@/lib/apiClient";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "@/lib/AuthContext";
-import { Home, CreditCard, LogOut, KeyRound, Zap, Menu, X, LayoutDashboard, FileText } from "lucide-react";
+import { Home, CreditCard, LogOut, KeyRound, Zap, Menu, X, LayoutDashboard, FileText, Gamepad2 } from "lucide-react";
 
 const mainLinks = [{ to: "/", label: "Home", Icon: Home }, { to: "/spending", label: "Spending", Icon: CreditCard }];
-const financeLinks = [{ to: "/crypto-dashboard", label: "Crypto Dashboard", Icon: LayoutDashboard }, { to: "/financials", label: "Financials", Icon: FileText }, { to: "/mining-power", label: "Mining Power", Icon: Zap }];
+const financeLinks = [{ to: "/crypto-dashboard", label: "Crypto Dashboard", Icon: LayoutDashboard }, { to: "/financials", label: "Financials", Icon: FileText }, { to: "/mining-power", label: "Mining Power", Icon: Zap }, { to: "/pokeidle", label: "PokeIdle", Icon: Gamepad2 }];
 
 export default function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
