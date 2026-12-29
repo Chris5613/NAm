@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Monitor } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/apiClient";
-import { useAuth } from "@/lib/AuthContext";
-import { pokeIdleEndpoint as endpoint, visiblePokeIdleAccounts as visibleAccounts, pokeIdleDropFeed, unreadPokeIdleDrops, unreadPokeIdleQuantity, usePokeIdleAcknowledged } from "@/lib/pokeIdleNotifications";
+import { pokeIdleDropFeed, usePokeIdleSnapshot } from "@/lib/pokeIdleNotifications";
 export { pokeIdleDropFeed };
 
-const REFRESH_MS = 5000;
 const number = value => Number(value || 0).toLocaleString("en-US");
 const time = stamp => stamp && Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toLocaleString() : "Not synced";
 const panel = "rounded-xl border border-[#292c32] bg-[#111419]";
@@ -49,54 +46,22 @@ function AccountCard({account, highlights}) {
 }
 
 export default function PokeIdlePage() {
-  const {user} = useAuth();
-  const storageKey = "nam:pokeidle:read-drops:" + user?.id;
-  const [snapshot,setSnapshot] = useState(null);
-  const [error,setError] = useState("");
-  const [loading,setLoading] = useState(true);
+  const {snapshot, error, loading, accounts, feed, unread, unreadQuantity, acknowledged, acknowledge} = usePokeIdleSnapshot();
   const [now,setNow] = useState(Date.now);
-  const [acknowledged,acknowledge] = usePokeIdleAcknowledged(user?.id);
   const known = useRef(null);
   useEffect(()=>{
-    let cancelled=false, busy=false;
-    known.current=null;
-    const refresh=async()=>{
-      if(busy)return;
-      busy=true;
-      try {
-        // Use a fresh URL for every read so browser/proxy caches cannot serve an old snapshot.
-        const data=await api.get(`${endpoint}?_=${Date.now()}`);
-        if(cancelled)return;
-        const feed=pokeIdleDropFeed(visibleAccounts(data)).filter(e=>!e.historical);
-        const ids=new Set(feed.map(e=>e.key));
-        if(known.current!==null){
-          const newDrops=feed.filter(e=>!known.current.has(e.key));
-          for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.username+" · "+(drop.at?time(drop.at):drop.date||"")});
-          if(newDrops.length>5) toast.success((newDrops.length-5)+" more rare item alerts");
-        }
-        known.current=ids;
-        setSnapshot(data || {});setNow(Date.now());setError("");
-      }catch(e){if(!cancelled)setError(e.message || "Could not refresh PokeIdle");}
-      finally{busy=false;if(!cancelled)setLoading(false);}
-    };
-    refresh();
-    const timer=setInterval(refresh,REFRESH_MS);
-    const resume=()=>{setNow(Date.now());refresh();};
-    const visibility=()=>{if(document.visibilityState==="visible")resume();};
-    window.addEventListener("focus",resume);
-    window.addEventListener("online",resume);
-    document.addEventListener("visibilitychange",visibility);
-    return ()=>{
-      cancelled=true;
-      clearInterval(timer);
-      window.removeEventListener("focus",resume);
-      window.removeEventListener("online",resume);
-      document.removeEventListener("visibilitychange",visibility);
-    };
-  },[storageKey]);
-  const accounts=useMemo(()=>visibleAccounts(snapshot),[snapshot]);
+    if (!snapshot) return;
+    setNow(Date.now());
+    const activeFeed=feed.filter(e=>!e.historical);
+    const ids=new Set(activeFeed.map(e=>e.key));
+    if(known.current!==null){
+      const newDrops=activeFeed.filter(e=>!known.current.has(e.key));
+      for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.username+" · "+(drop.at?time(drop.at):drop.date||"")});
+      if(newDrops.length>5) toast.success((newDrops.length-5)+" more rare item alerts");
+    }
+    known.current=ids;
+  },[snapshot,feed]);
   const groups=useMemo(()=>groupPokeIdleAccounts(accounts),[accounts]);
-  const feed=useMemo(()=>pokeIdleDropFeed(accounts),[accounts]);
   const highlights=useMemo(()=>activePokeIdleDrops(feed,now),[feed,now]);
   const highlightedKeys=useMemo(()=>new Set(highlights.map(drop=>drop.key)),[highlights]);
   useEffect(()=>{
@@ -105,8 +70,6 @@ export default function PokeIdlePage() {
     const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,nextExpiry-Date.now())+25);
     return ()=>clearTimeout(timer);
   },[highlights]);
-  const unread=unreadPokeIdleDrops(feed,acknowledged);
-  const unreadQuantity=unreadPokeIdleQuantity(feed,acknowledged);
   const markRead=()=>acknowledge(unread);
   return <div className="mx-auto max-w-[1600px] space-y-5 text-[#e8ebef]">
     <header className="flex flex-wrap items-center justify-between gap-3">
