@@ -40,6 +40,8 @@ from ..provider_stats import current_keys, provider_stats, rollercoin_stats
 from ..provider_monthly_income import monthly_provider_income
 from ..reward_tracker import overlay_pokeidle_income, apply_confirmed_pokeidle_drop
 from ..rollercoin_gap_allocation import corrected_rollercoin_day
+from ..rollercoin_wallet_observations import observe_wallet, TRACKER as ROLLERCOIN_TRACKER_KEY
+from .resources import lock_setting_key
 from ..financial_current_journal import current_financial_ledger
 from ..financial_close_readiness import financial_close_readiness
 from ..financial_historical_ledger import (historical_trial_balance, persisted_historical_trial_inputs,
@@ -503,6 +505,23 @@ def _kryptex_aggregate(saved: Any, now: datetime) -> dict:
         ],
         "received_at": latest.get("serverReceivedAt"),
     }
+
+
+@router.post("/rollercoin/wallet")
+async def receive_rollercoin_wallet(
+    payload: dict, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    """Accept an extension reading and increment only the saved wallet anchor."""
+    lock_setting_key(db, user.id, ROLLERCOIN_TRACKER_KEY)
+    current = setting(db, user.id, ROLLERCOIN_TRACKER_KEY)
+    try:
+        next_tracker = observe_wallet(current, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if next_tracker != current:
+        save_setting(db, user.id, ROLLERCOIN_TRACKER_KEY, next_tracker)
+        db.commit()
+    return {"ok": True, "changed": next_tracker != current}
 
 
 @router.post("/kryptex/machine")
