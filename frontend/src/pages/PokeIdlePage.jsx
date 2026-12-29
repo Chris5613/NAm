@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Monitor, RefreshCw, Users } from "lucide-react";
+import { Bell, Monitor } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/AuthContext";
@@ -57,7 +57,6 @@ export default function PokeIdlePage() {
   const [now,setNow] = useState(Date.now);
   const [acknowledged,acknowledge] = usePokeIdleAcknowledged(user?.id);
   const known = useRef(null);
-  const refreshRef = useRef(null);
   useEffect(()=>{
     let cancelled=false, busy=false;
     known.current=null;
@@ -80,7 +79,6 @@ export default function PokeIdlePage() {
       }catch(e){if(!cancelled)setError(e.message || "Could not refresh PokeIdle");}
       finally{busy=false;if(!cancelled)setLoading(false);}
     };
-    refreshRef.current=refresh;
     refresh();
     const timer=setInterval(refresh,REFRESH_MS);
     const resume=()=>{setNow(Date.now());refresh();};
@@ -94,7 +92,6 @@ export default function PokeIdlePage() {
       window.removeEventListener("focus",resume);
       window.removeEventListener("online",resume);
       document.removeEventListener("visibilitychange",visibility);
-      refreshRef.current=null;
     };
   },[storageKey]);
   const accounts=useMemo(()=>visibleAccounts(snapshot),[snapshot]);
@@ -111,19 +108,11 @@ export default function PokeIdlePage() {
   const unread=unreadPokeIdleDrops(feed,acknowledged);
   const unreadQuantity=unreadPokeIdleQuantity(feed,acknowledged);
   const markRead=()=>acknowledge(unread);
-  const totals=[
-    {label:"Accounts",value:accounts.length+" / 8",Icon:Users,sub:groups.filter(g=>g.key!=="unassigned").length+" named PC groups"},
-    {label:"New drops",value:number(unreadQuantity),Icon:Bell,sub:"Unread rare items"}
-  ];
   return <div className="mx-auto max-w-[1600px] space-y-5 text-[#e8ebef]">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-semibold tracking-tight text-white">PokeIdle</h1><p className="mt-1 text-xs text-[#9ca3af]">Accounts and rare drops · Auto-refreshes every 5 seconds</p></div>
-      <button onClick={()=>refreshRef.current?.()} className="flex items-center gap-2 rounded-lg border border-[#31363d] bg-[#171b21] px-3 py-2 text-sm hover:bg-[#242a31]"><RefreshCw size={15}/>Refresh</button>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
-    <div className="grid grid-cols-2 gap-3">
-      {totals.map(({label,value,Icon,sub})=><div key={label} className={panel+" p-4"}><div className="flex items-center justify-between gap-2 text-xs text-[#9ca3af]">{label}<Icon size={17}/></div><div className="mt-2 text-2xl font-semibold tabular-nums text-white">{loading?"—":value}</div><div className="mt-1 text-xs text-[#9ca3af]">{sub}</div></div>)}
-    </div>
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
       <section className="space-y-4">
         {loading ? <p className="text-sm text-[#9ca3af]">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af]"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map(group=><section key={group.key} className={panel+" p-3 sm:p-4"}>
