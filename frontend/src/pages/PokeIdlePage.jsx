@@ -5,6 +5,7 @@ import { api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/AuthContext";
 
 const endpoint = "/api/project-tracking/reward-tracker/pokeidle";
+const REFRESH_MS = 5000;
 const number = value => Number(value || 0).toLocaleString("en-US");
 const time = stamp => stamp && Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toLocaleString() : "Not synced";
 const panel = "rounded-xl border border-[#292c32] bg-[#111419]";
@@ -84,7 +85,8 @@ export default function PokeIdlePage() {
       if(busy)return;
       busy=true;
       try {
-        const data=await api.get(endpoint);
+        // Use a fresh URL for every read so browser/proxy caches cannot serve an old snapshot.
+        const data=await api.get(`${endpoint}?_=${Date.now()}`);
         if(cancelled)return;
         const feed=pokeIdleDropFeed(visibleAccounts(data)).filter(e=>!e.historical);
         const ids=new Set(feed.map(e=>e.key));
@@ -100,10 +102,20 @@ export default function PokeIdlePage() {
     };
     refreshRef.current=refresh;
     refresh();
-    const timer=setInterval(refresh,30000);
-    const focus=()=>refresh();
-    window.addEventListener("focus",focus);
-    return ()=>{cancelled=true;clearInterval(timer);window.removeEventListener("focus",focus);refreshRef.current=null;};
+    const timer=setInterval(refresh,REFRESH_MS);
+    const resume=()=>{setNow(Date.now());refresh();};
+    const visibility=()=>{if(document.visibilityState==="visible")resume();};
+    window.addEventListener("focus",resume);
+    window.addEventListener("online",resume);
+    document.addEventListener("visibilitychange",visibility);
+    return ()=>{
+      cancelled=true;
+      clearInterval(timer);
+      window.removeEventListener("focus",resume);
+      window.removeEventListener("online",resume);
+      document.removeEventListener("visibilitychange",visibility);
+      refreshRef.current=null;
+    };
   },[storageKey]);
   const accounts=useMemo(()=>visibleAccounts(snapshot),[snapshot]);
   const groups=useMemo(()=>groupPokeIdleAccounts(accounts),[accounts]);
@@ -128,7 +140,7 @@ export default function PokeIdlePage() {
   ];
   return <div className="mx-auto max-w-[1600px] space-y-5 text-[#e8ebef]">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold tracking-tight text-white">PokeIdle</h1><p className="mt-1 text-xs text-[#9ca3af]">Accounts and rare drops · Auto-refreshes every 30 seconds</p></div>
+      <div><h1 className="text-2xl font-semibold tracking-tight text-white">PokeIdle</h1><p className="mt-1 text-xs text-[#9ca3af]">Accounts and rare drops · Auto-refreshes every 5 seconds</p></div>
       <button onClick={()=>refreshRef.current?.()} className="flex items-center gap-2 rounded-lg border border-[#31363d] bg-[#171b21] px-3 py-2 text-sm hover:bg-[#242a31]"><RefreshCw size={15}/>Refresh</button>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
