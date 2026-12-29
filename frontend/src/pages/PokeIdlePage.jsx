@@ -5,7 +5,6 @@ import { api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/AuthContext";
 
 const endpoint = "/api/project-tracking/reward-tracker/pokeidle";
-const money = value => new Intl.NumberFormat("en-US", {style:"currency",currency:"USD"}).format(value || 0);
 const number = value => Number(value || 0).toLocaleString("en-US");
 const time = stamp => stamp && Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toLocaleString() : "Not synced";
 const panel = "rounded-xl border border-[#292c32] bg-[#111419]";
@@ -96,7 +95,7 @@ export default function PokeIdlePage() {
         const ids=new Set(feed.map(e=>e.key));
         if(known.current!==null){
           const newDrops=feed.filter(e=>!known.current.has(e.key));
-          for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.username+(drop.pcName?" · "+drop.pcName:"")});
+          for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.username+" · "+(drop.at?time(drop.at):drop.date||"")});
           if(newDrops.length>5) toast.success((newDrops.length-5)+" more rare item alerts");
         }
         known.current=ids;
@@ -150,13 +149,11 @@ export default function PokeIdlePage() {
       </section>
       <aside className={panel+" self-start p-4"}>
         <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold text-white"><Bell size={17}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unread.length}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Mark read</button>}</div>
-        <p className="my-3 text-xs text-[#9ca3af]">Detected rare backpack increases; confirmed drops are labeled separately.</p>
-        <div className="max-h-[680px] space-y-2 overflow-y-auto" role="log" aria-label="Drop notifications">
+        <div className="mt-3 max-h-[680px] space-y-2 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-lg border p-3 "+(highlight?.key===event.key?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
-            <div className="flex items-start justify-between gap-2 text-sm font-medium"><span>{event.name} ×{event.quantity}</span>{!event.historical&&!acknowledged.has(event.key)&&<span className={highlight?.key===event.key?"text-[10px] text-[#fbd978]":"text-[10px] text-[#9ca3af]"}>New</span>}</div>
-            <div className="mt-1 text-xs text-[#a5abb6]">{event.username} · {event.pcName||"Unassigned PC"}</div>
-            <div className="mt-1 text-xs text-[#a5abb6]">{event.at?time(event.at):event.date} · {event.source==="user-confirmed-drop"?"Confirmed drop":"Estimated drop"}</div>
-            {event.unitGems!=null&&<div className="mt-1 text-xs text-emerald-400">Est. {money(event.unitGems*event.quantity*.009)}</div>}
+            <div className="text-sm font-medium">{event.name} ×{event.quantity}</div>
+            <div className="mt-1 text-xs text-[#a5abb6]">{event.username}</div>
+            <div className="mt-1 text-xs text-[#a5abb6]">{event.at?time(event.at):event.date}</div>
           </div>)}
         </div>
       </aside>
