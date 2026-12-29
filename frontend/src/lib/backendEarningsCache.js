@@ -263,12 +263,12 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
     : null;
   const accountValues = Array.isArray(pokeidle?.accounts) ? pokeidle.accounts :
     pokeidle?.accounts && typeof pokeidle.accounts === "object" ? Object.values(pokeidle.accounts) : [];
-  const pokeidleAccounts = accountValues.slice(0, 4)
+  const pokeidleAccounts = accountValues.slice(0, 8)
     .filter(a => a && typeof a.username === "string" && a.username.trim() &&
       validStamp(a.lastSyncedAt) && nonnegative(a.gems) !== null && Number.isInteger(a.gems) &&
       nonnegative(a.balanceUsd) !== null)
     .map(a => ({
-      username: textField(a.username), gems: a.gems, balanceUsd: a.balanceUsd,
+      username: textField(a.username), pcName: textField(a.pcName), gems: a.gems, balanceUsd: a.balanceUsd,
       lastSyncedAt: a.lastSyncedAt,
       lifetimeEarnedUsd: nonnegative(a.lifetimeEarnedUsd),
       walletHistorySeenAt: validStamp(a.walletHistorySeenAt) ? a.walletHistorySeenAt : null,
