@@ -23,6 +23,34 @@ def _merge_single_observation(provider, previous, payload, observed):
     if provider == "grass":
         for key in ("uptimeSeconds", "uptimePoints", "networkPoints"):
             result[key] = numeric(payload.get(key), key)
+        # Epoch snapshots are cumulative, not additive across syncs. Store by
+        # stage and epoch, preserving history when the Rewards tab is unavailable.
+        result["stageHistoryCurrent"] = False
+        if "epochs" in payload:
+            stage = payload.get("currentStage")
+            epoch = payload.get("currentEpoch")
+            if type(stage) is not int or not 1 <= stage <= 1000 or type(epoch) is not int or not 1 <= epoch <= 10000:
+                raise ValueError("Invalid current stage or epoch")
+            rows = payload["epochs"]
+            if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
+                raise ValueError("Invalid stage epoch history")
+            entries = {}
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise ValueError("Invalid epoch")
+                number = row.get("epoch")
+                if type(number) is not int or not 1 <= number <= epoch or str(number) in entries:
+                    raise ValueError("Invalid or duplicate epoch")
+                entries[str(number)] = {"epoch": number, "networkPoints": numeric(row.get("networkPoints"), "epoch network points")}
+            if str(epoch) not in entries:
+                raise ValueError("Current epoch missing from stage history")
+            stages = deepcopy(previous.get("stages", {}))
+            old = stages.get(str(stage), {})
+            merged = {**old.get("epochs", {}), **entries}
+            stages[str(stage)] = {"stage": stage, "epochs": merged, "networkPoints": round(sum(e["networkPoints"] for e in merged.values()), 8), "observedAt": stamp}
+            result.update(stages=stages, currentStage=stage, currentEpoch=epoch,
+                          stageNetworkPoints=stages[str(stage)]["networkPoints"],
+                          stageHistoryCurrent=True)
         networks = payload.get("networks", [])
         if not isinstance(networks, list) or len(networks) > 100:
             raise ValueError("Invalid network list")
