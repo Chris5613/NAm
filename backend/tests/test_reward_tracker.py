@@ -169,3 +169,29 @@ def test_key_fragment_quote_and_existing_drop_correction():
     r = merge_observation("pokeidle",r,p,datetime.fromisoformat(at)+timedelta(minutes=3))
     assert r["accounts"]["cloud98"]["rareItems"][0]["averageGemPrice"] == 150
     assert r["lifetimeEarnedUsd"] == 2.574
+
+
+def test_shared_rare_item_quote_backfills_and_persists_across_accounts():
+    from backend.reward_tracker import apply_confirmed_pokeidle_drop
+    def payload(name, qty, price):
+        return {"username":name,"gems":0,"rareItemsSeen":True,"rareItemsPartial":True,
+                "rareItems":[{"itemId":"i70013","name":"Bicycle Fragment","quantity":qty,"averageGemPrice":price}]}
+    r = merge_observation("pokeidle",{},payload("A",0,None),NOW)
+    r = merge_observation("pokeidle",r,payload("A",1,None),NOW+timedelta(minutes=1))
+    assert r["earnedDailyUsd"] == {}
+    r = merge_observation("pokeidle",r,payload("B",1,93),NOW+timedelta(minutes=2))
+    a,b = r["accounts"]["a"],r["accounts"]["b"]
+    assert a["rareItems"][0]["averageGemPrice"] == b["rareItems"][0]["averageGemPrice"] == 93
+    assert a["earnedDailyUsd"] == {"2026-12-26":.837}
+    assert b["earnedDailyUsd"] == {}
+    assert apply_confirmed_pokeidle_drop(r,2) == r
+    r = merge_observation("pokeidle",r,payload("A",1,None),NOW+timedelta(minutes=3))
+    assert r["lifetimeEarnedUsd"] == .837
+    r = merge_observation("pokeidle",r,payload("B",1,100),NOW+timedelta(minutes=4))
+    assert r["accounts"]["a"]["rareItems"][0]["averageGemPrice"] == 100
+    assert r["lifetimeEarnedUsd"] == .837
+    r = merge_observation("pokeidle",r,payload("A",0,None),NOW+timedelta(minutes=5))
+    r = merge_observation("pokeidle",r,payload("B",0,None),NOW+timedelta(minutes=6))
+    r = merge_observation("pokeidle",r,payload("A",1,None),NOW+timedelta(minutes=7))
+    assert r["accounts"]["a"]["rareItems"][0]["averageGemPrice"] == 100
+    assert r["lifetimeEarnedUsd"] == 1.737
