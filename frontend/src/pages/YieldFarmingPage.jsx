@@ -1,3 +1,4 @@
+import { honeygainCardBalance } from "@/lib/honeygainCardBalance";
 import RabidMiningCard from "@/components/RabidMiningCard";
 import { nebBalanceUsd, useRabidMining } from "@/hooks/useRabidMining";
 import BixberryCard from "@/components/BixberryCard";
@@ -906,7 +907,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const bixberryTracker = backendEarnings?.projectObservations?.bixberry || null;
   const acurast = backendEarnings?.projectObservations?.acurast || null;
   const honeygainLive = backendEarnings?.projectObservations?.honeygain || null;
-  const honeygainSortBalance = honeygainLive?.balanceUsd ?? null;
+  const honeygainSortBalance = honeygainCardBalance(honeygainLive);
   const sortedProgramCards =
     useMemo(
       () => {
