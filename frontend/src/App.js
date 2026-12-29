@@ -7,6 +7,7 @@ import {
   Navigate,
 } from "react-router-dom";
 import Sidebar from "@/components/Sidebar";
+import { PokeIdleSnapshotProvider } from "@/lib/pokeIdleNotifications";
 import HomePage from "@/pages/Dashboard";
 import InvestmentOverview from "@/pages/InvestmentOverview";
 import YieldFarmingPage from "@/pages/YieldFarmingPage";
@@ -46,6 +47,7 @@ import { getCurrentMonthKey } from "@/lib/yieldFarmingAccounting";
 let kryptexExtensionListenerStarted = false;
 
 function App() {
+  const {user} = useAuth();
   useEffect(() => {
     if (kryptexExtensionListenerStarted) {
       return;
@@ -73,6 +75,7 @@ function App() {
   }, []);
 
   return (
+    <PokeIdleSnapshotProvider user={user}>
     <div className="min-h-screen">
       <BrowserRouter>
         <Sidebar />
@@ -141,6 +144,7 @@ function App() {
         </main>
       </BrowserRouter>
     </div>
+    </PokeIdleSnapshotProvider>
   );
 }
 
