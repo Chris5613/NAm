@@ -72,11 +72,11 @@ def test_multi_account_inventory_ledger_isolation_and_dedup():
 
 def test_multi_account_migration_and_limit():
     r = merge_observation("pokeidle",{},{"gems":0},NOW)
-    for i in range(4):
+    for i in range(8):
         r = merge_observation("pokeidle",r,{"username":f"Player{i}","gems":i},NOW+timedelta(minutes=i+1))
-    assert r["accountCount"] == 4 and r["gems"] == 6
+    assert r["accountCount"] == 8 and r["gems"] == 28
     with pytest.raises(ValueError):
-        merge_observation("pokeidle",r,{"username":"Fifth","gems":1},NOW+timedelta(minutes=5))
+        merge_observation("pokeidle",r,{"username":"Ninth","gems":1},NOW+timedelta(minutes=9))
     prior = merge_observation("pokeidle",{},{"gems":1},NOW)
     with pytest.raises(ValueError):
         merge_observation("pokeidle",prior,{"username":"Player","gems":1},NOW+timedelta(minutes=1))
@@ -118,3 +118,26 @@ def test_future_rare_drop_quantity_not_price_and_purchase_not_income():
     r=merge_observation("pokeidle",r,{"username":"A","gems":0},NOW+timedelta(minutes=4))
     assert r["accounts"]["a"]["rareItems"][0]["quantity"] == 4
     assert r["lifetimeEarnedUsd"] == .063
+
+def test_pc_groups_and_new_drop_notifications():
+    initial = {"username":"Cloud1","gems":3,"pcName":"Oregon","rareItemsSeen":True,
+        "rareItems":[{"itemId":"i1","name":"Boss Token","quantity":1,"averageGemPrice":7}]}
+    r = merge_observation("pokeidle",{},initial,NOW)
+    assert not r["accounts"]["cloud1"].get("dropNotifications")
+    p = {**initial,"rareItems":[{"itemId":"i1","name":"Boss Token","quantity":2,"averageGemPrice":7},
+        {"itemId":"i2","name":"Unknown value","quantity":1,"averageGemPrice":None}]}
+    r = merge_observation("pokeidle",r,p,NOW+timedelta(minutes=5))
+    a = r["accounts"]["cloud1"]
+    assert a["pcName"] == "Oregon"
+    assert len(a["dropNotifications"]) == 2 and len(a["rareDropLots"]) == 1
+    assert a["dropNotifications"][0]["quantity"] == 1
+    assert a["dropNotifications"][0]["pcName"] == "Oregon"
+    assert a["dropNotifications"][1]["unitGems"] is None
+    assert a["rareDropLots"][0]["detectedAt"] == a["dropNotifications"][0]["at"]
+    r = merge_observation("pokeidle",r,p,NOW+timedelta(minutes=10))
+    assert len(r["accounts"]["cloud1"]["dropNotifications"]) == 2
+    r = merge_observation("pokeidle",r,{"username":"Cloud2","pcName":"California","gems":5},NOW+timedelta(minutes=11))
+    assert r["accountCount"] == 2 and r["gems"] == 8
+    r = merge_observation("pokeidle",r,{"username":"CLOUD1","gems":4},NOW+timedelta(minutes=12))
+    assert r["accountCount"] == 2 and r["gems"] == 9
+    assert r["accounts"]["cloud1"]["pcName"] == "Oregon"
