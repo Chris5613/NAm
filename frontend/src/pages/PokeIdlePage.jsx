@@ -40,31 +40,26 @@ function readAcknowledged(key) {
   catch { return new Set(); }
 }
 
-// The latest observed inventory increase gets the single gold highlight.
+// Every detected drop retains its own one-hour highlight.
 const HIGHLIGHT_MS = 60 * 60 * 1000;
-export function newestPokeIdleDrop(feed, now = Date.now()) {
-  let latest = null, latestTime = -Infinity;
-  for (const event of feed) {
-    if (event.historical) continue;
+export function activePokeIdleDrops(feed, now = Date.now()) {
+  return feed.filter(event => {
+    if (event.historical) return false;
     const at = Date.parse(event.at || "");
-    if (Number.isFinite(at) && at <= now && at > latestTime) {
-      latest = event;
-      latestTime = at;
-    }
-  }
-  return latest && now - latestTime < HIGHLIGHT_MS ? latest : null;
+    return Number.isFinite(at) && at <= now && now - at < HIGHLIGHT_MS;
+  });
 }
 
-function AccountCard({account, highlight}) {
+function AccountCard({account, highlights}) {
   const items = account.rareItems || [];
   return <article className={panel + " min-w-0 p-3"}>
     <h3 className="break-words text-sm font-semibold text-white">{account.username}</h3>
     <div className="mt-3 space-y-1.5">
       {!account.rareItemsSeenAt ? <p className="text-xs text-amber-400">Backpack not scanned</p> : !items.length ? <p className="text-xs text-[#9ca3af]">No rare items</p> : items.map(item=>{
-        const gold = highlight && highlight.username.toLowerCase() === account.username.toLowerCase() && highlight.itemId === item.itemId;
+        const gold = highlights.some(drop => drop.username.toLowerCase() === account.username.toLowerCase() && drop.itemId === item.itemId);
         return <div key={item.itemId} className={"flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-md border px-2 py-1.5 text-xs " + (gold ? "border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]" : "border-transparent bg-white/[0.035] text-[#e8ebef]")}>
           <span className="min-w-0 break-words">{item.name} <span className={gold?"text-[#fbd978]":"text-[#9ca3af]"}>×{number(item.quantity)}</span></span>
-          {gold && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#fbd978]" title="Latest rare drop, highlighted for one hour">New</span>}
+          {gold && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#fbd978]" title="Rare drop detected within the past hour">New</span>}
         </div>;
       })}
     </div>
@@ -113,13 +108,14 @@ export default function PokeIdlePage() {
   const accounts=useMemo(()=>visibleAccounts(snapshot),[snapshot]);
   const groups=useMemo(()=>groupPokeIdleAccounts(accounts),[accounts]);
   const feed=useMemo(()=>pokeIdleDropFeed(accounts),[accounts]);
-  const highlight=useMemo(()=>newestPokeIdleDrop(feed,now),[feed,now]);
+  const highlights=useMemo(()=>activePokeIdleDrops(feed,now),[feed,now]);
+  const highlightedKeys=useMemo(()=>new Set(highlights.map(drop=>drop.key)),[highlights]);
   useEffect(()=>{
-    if(!highlight)return;
-    const remaining=Date.parse(highlight.at)+HIGHLIGHT_MS-Date.now();
-    const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,remaining)+25);
+    if(!highlights.length)return;
+    const nextExpiry=Math.min(...highlights.map(drop=>Date.parse(drop.at)+HIGHLIGHT_MS));
+    const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,nextExpiry-Date.now())+25);
     return ()=>clearTimeout(timer);
-  },[highlight]);
+  },[highlights]);
   const unread=feed.filter(e=>!e.historical&&!acknowledged.has(e.key));
   const markRead=()=>{
     const next=new Set([...acknowledged,...feed.filter(e=>!e.historical).map(e=>e.key)]);
@@ -144,13 +140,13 @@ export default function PokeIdlePage() {
         {loading ? <p className="text-sm text-[#9ca3af]">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af]"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map(group=><section key={group.key} className={panel+" p-3 sm:p-4"}>
           <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Monitor size={19} className="text-[#80a8f9]"/><h2 className="text-base font-semibold text-white">{group.name}</h2><span className="rounded-full bg-white/[.06] px-2 py-1 text-xs text-[#9ca3af]">{group.accounts.length} accounts</span></div></header>
           {group.key==="unassigned" && <p className="mb-3 text-xs text-amber-300">Set a PC group name in the extension and sync to assign these accounts.</p>}
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{group.accounts.map(account=><AccountCard key={account.username.toLowerCase()} account={account} highlight={highlight}/>)}</div>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{group.accounts.map(account=><AccountCard key={account.username.toLowerCase()} account={account} highlights={highlights}/>)}</div>
         </section>)}
       </section>
       <aside className={panel+" self-start p-4"}>
         <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold text-white"><Bell size={17}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unread.length}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Mark read</button>}</div>
         <div className="mt-3 max-h-[680px] space-y-2 overflow-y-auto" role="log" aria-label="Drop notifications">
-          {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-lg border p-3 "+(highlight?.key===event.key?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
+          {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-lg border p-3 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
             <div className="text-sm font-medium">{event.name} ×{event.quantity}</div>
             <div className="mt-1 text-xs text-[#a5abb6]">{event.username}</div>
             <div className="mt-1 text-xs text-[#a5abb6]">{event.at?time(event.at):event.date}</div>
