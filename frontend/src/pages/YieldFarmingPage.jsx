@@ -441,7 +441,6 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     loopscaleHistory,
     saladTracker,
     kryptexTracker,
-    rollerCoinTracker,
     unetworkTracker,
   });
 
