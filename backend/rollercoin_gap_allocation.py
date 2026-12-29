@@ -64,7 +64,7 @@ def build_gap_allocation(tracker):
     return next_tracker, audit
 
 
-def corrected_record(record, tracker, day):
+def corrected_record(record, tracker, day, adjust_observations=True):
     """Correct presentation totals only; preserve original raw observation history."""
     result = deepcopy(record)
     amount = corrected_rollercoin_day(tracker, day)
@@ -73,7 +73,7 @@ def corrected_record(record, tracker, day):
     sources = result.setdefault("sources", {})
     sources["RollerCoin"] = amount
     result["totalUsd"] = round(sum(float(v) for v in sources.values()), 8)
-    if day == TODAY:
+    if day == TODAY and adjust_observations:
         for point in result.get("observations", []):
             values = point.get("sources", {})
             if "RollerCoin" in values:
@@ -100,14 +100,21 @@ def recover_rollercoin_gap():
                 db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id":int(digest[:15],16)})
         rows = {r.key:r for r in db.scalars(select(Setting).where(
             Setting.user_id == USER, Setting.key.in_(keys)).with_for_update()).all()}
-        if AUDIT in rows or BACKUP in rows or TRACKER not in rows:
+        if TRACKER not in rows:
+            return False
+        # A stale pre-fix browser may have replaced the corrected tracker.
+        # Keep the original immutable audit and backup, and repair only the
+        # known uncorrected pair if the allocation marker disappeared.
+        repairing = AUDIT in rows and BACKUP in rows
+        if (AUDIT in rows or BACKUP in rows) and not repairing:
             return False
         built = build_gap_allocation(rows[TRACKER].value)
         if built is None:
             return False
         tracker, audit = built
         backup = {k:deepcopy(r.value) for k,r in rows.items()}
-        db.add(Setting(user_id=USER, key=BACKUP, value=backup))
+        if not repairing:
+            db.add(Setting(user_id=USER, key=BACKUP, value=backup))
         rows[TRACKER].value = tracker
         if HIGH_WATER in rows:
             high = deepcopy(rows[HIGH_WATER].value)
@@ -118,8 +125,9 @@ def recover_rollercoin_gap():
         for day in (YESTERDAY,TODAY):
             key = "yield_server_daily_income_"+day
             if key in rows:
-                rows[key].value = corrected_record(rows[key].value,tracker,day)
+                rows[key].value = corrected_record(rows[key].value,tracker,day,adjust_observations=not repairing)
         audit = {**audit, "appliedAt":datetime.now(timezone.utc).isoformat()}
-        db.add(Setting(user_id=USER,key=AUDIT,value=audit))
+        if not repairing:
+            db.add(Setting(user_id=USER,key=AUDIT,value=audit))
         db.commit()
         return True
