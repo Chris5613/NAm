@@ -23,6 +23,8 @@ SERVER_OWNED_SETTING_KEYS = frozenset({
     "yield_lulo_transaction_parity_reports_v1",
     # Original financial checkpoints are immutable from client settings.
     "yield_loopscale_cutover_backup_v1",
+    "rollercoin_gap_allocation_backup_2026_12_28_29_v1",
+    "rollercoin_gap_allocation_2026_12_28_29_v1",
     # Validated project feed and sync health belong to project_tracking.
     "yield_project_latest_balance_feed_v1",
     "yield_project_sync_alerts_v1",
