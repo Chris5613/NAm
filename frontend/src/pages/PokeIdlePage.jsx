@@ -3,13 +3,13 @@ import { Bell, Monitor, RefreshCw, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/apiClient";
 import { useAuth } from "@/lib/AuthContext";
+import { pokeIdleEndpoint as endpoint, visiblePokeIdleAccounts as visibleAccounts, pokeIdleDropFeed, unreadPokeIdleDrops, unreadPokeIdleQuantity, usePokeIdleAcknowledged } from "@/lib/pokeIdleNotifications";
+export { pokeIdleDropFeed };
 
-const endpoint = "/api/project-tracking/reward-tracker/pokeidle";
 const REFRESH_MS = 5000;
 const number = value => Number(value || 0).toLocaleString("en-US");
 const time = stamp => stamp && Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toLocaleString() : "Not synced";
 const panel = "rounded-xl border border-[#292c32] bg-[#111419]";
-const visibleAccounts = snapshot => Object.values(snapshot?.accounts || {}).filter(a => a && a.username);
 
 export function groupPokeIdleAccounts(accounts) {
   const grouped = new Map();
@@ -20,25 +20,6 @@ export function groupPokeIdleAccounts(accounts) {
     grouped.get(key).accounts.push(account);
   }
   return [...grouped.values()].sort((a,b) => a.key === "unassigned" ? 1 : b.key === "unassigned" ? -1 : a.name.localeCompare(b.name));
-}
-
-export function pokeIdleDropFeed(accounts) {
-  return accounts.flatMap(account => {
-    const prefix = account.username.toLowerCase() + ":";
-    const latest = (account.dropNotifications || []).map(event => ({
-      ...event, key:prefix + event.id, username:account.username,
-      pcName:event.pcName || account.pcName, historical:false
-    }));
-    const history = (account.rareDropLots || []).flatMap((lot,index) => lot.detectedAt ? [] : [{
-      ...lot, key:prefix + "legacy:" + index, username:account.username,
-      pcName:account.pcName, historical:true
-    }]);
-    return [...latest, ...history];
-  }).sort((a,b) => String(b.at || b.date || "").localeCompare(String(a.at || a.date || "")));
-}
-function readAcknowledged(key) {
-  try { return new Set(JSON.parse(localStorage.getItem(key) || "[]")); }
-  catch { return new Set(); }
 }
 
 // Every detected drop retains its own one-hour highlight.
@@ -74,13 +55,12 @@ export default function PokeIdlePage() {
   const [error,setError] = useState("");
   const [loading,setLoading] = useState(true);
   const [now,setNow] = useState(Date.now);
-  const [acknowledged,setAcknowledged] = useState(()=>readAcknowledged(storageKey));
+  const [acknowledged,acknowledge] = usePokeIdleAcknowledged(user?.id);
   const known = useRef(null);
   const refreshRef = useRef(null);
   useEffect(()=>{
     let cancelled=false, busy=false;
     known.current=null;
-    setAcknowledged(readAcknowledged(storageKey));
     const refresh=async()=>{
       if(busy)return;
       busy=true;
@@ -128,15 +108,12 @@ export default function PokeIdlePage() {
     const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,nextExpiry-Date.now())+25);
     return ()=>clearTimeout(timer);
   },[highlights]);
-  const unread=feed.filter(e=>!e.historical&&!acknowledged.has(e.key));
-  const markRead=()=>{
-    const next=new Set([...acknowledged,...feed.filter(e=>!e.historical).map(e=>e.key)]);
-    setAcknowledged(next);
-    try{localStorage.setItem(storageKey,JSON.stringify([...next].slice(-16000)));}catch{}
-  };
+  const unread=unreadPokeIdleDrops(feed,acknowledged);
+  const unreadQuantity=unreadPokeIdleQuantity(feed,acknowledged);
+  const markRead=()=>acknowledge(unread);
   const totals=[
     {label:"Accounts",value:accounts.length+" / 8",Icon:Users,sub:groups.filter(g=>g.key!=="unassigned").length+" named PC groups"},
-    {label:"New drops",value:number(unread.length),Icon:Bell,sub:"Unread notifications"}
+    {label:"New drops",value:number(unreadQuantity),Icon:Bell,sub:"Unread rare items"}
   ];
   return <div className="mx-auto max-w-[1600px] space-y-5 text-[#e8ebef]">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -156,10 +133,10 @@ export default function PokeIdlePage() {
         </section>)}
       </section>
       <aside className={panel+" self-start p-4"}>
-        <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold text-white"><Bell size={17}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unread.length}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Mark read</button>}</div>
+        <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold text-white"><Bell size={17}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unreadQuantity}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Dismiss all</button>}</div>
         <div className="mt-3 max-h-[680px] space-y-2 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-lg border p-3 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
-            <div className="text-sm font-medium">{event.name} ×{event.quantity}</div>
+            <div className="flex items-start justify-between gap-2"><div className="text-sm font-medium">{event.name} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
             <div className="mt-1 text-xs text-[#a5abb6]">{event.username}</div>
             <div className="mt-1 text-xs text-[#a5abb6]">{event.at?time(event.at):event.date}</div>
           </div>)}
