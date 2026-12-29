@@ -7,6 +7,7 @@ import {
   Navigate,
 } from "react-router-dom";
 import Sidebar from "@/components/Sidebar";
+import { RollerCoinExtensionProvider } from "@/hooks/useRollerCoinExtension";
 import { PokeIdleSnapshotProvider } from "@/lib/pokeIdleNotifications";
 import HomePage from "@/pages/Dashboard";
 import InvestmentOverview from "@/pages/InvestmentOverview";
@@ -75,6 +76,7 @@ function App() {
   }, []);
 
   return (
+    <RollerCoinExtensionProvider>
     <PokeIdleSnapshotProvider user={user}>
     <div className="min-h-screen">
       <BrowserRouter>
@@ -145,6 +147,7 @@ function App() {
       </BrowserRouter>
     </div>
     </PokeIdleSnapshotProvider>
+    </RollerCoinExtensionProvider>
   );
 }
 
