@@ -218,11 +218,44 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
   const textField = value => typeof value === "string" ? value.slice(0, 120) : "";
   const grass = observations.grass;
   const pokeidle = observations.pokeidle;
+  // Preserve the backend stage/epoch aggregation through BOTH the live
+  // snapshot validator and the cached preview. Current epoch points alone
+  // are not the current stage total.
+  const grassStages = {};
+  const validStage = n => Number.isInteger(n) && n >= 1 && n <= 1000;
+  const validEpoch = n => Number.isInteger(n) && n >= 1 && n <= 10000;
+  const plainObject = value => value && typeof value === "object" && !Array.isArray(value);
+  if (plainObject(grass?.stages)) {
+    for (const [key, stage] of Object.entries(grass.stages)) {
+      if (!validStage(stage?.stage) || String(stage.stage) !== key ||
+          !validStamp(stage.observedAt) || !plainObject(stage.epochs)) continue;
+      const entries = Object.entries(stage.epochs);
+      if (!entries.length || entries.length > 10000 ||
+          entries.some(([id, row]) => !validEpoch(row?.epoch) ||
+            String(row.epoch) !== id || nonnegative(row.networkPoints) === null)) continue;
+      const epochs = Object.fromEntries(entries.map(([id, row]) =>
+        [id, {epoch: row.epoch, networkPoints: row.networkPoints}]));
+      const total = Object.values(epochs).reduce((sum, row) => sum + row.networkPoints, 0);
+      if (!Number.isFinite(total) || nonnegative(stage.networkPoints) === null ||
+          Math.abs(total - stage.networkPoints) > Math.max(1e-7, total * Number.EPSILON * 8)) continue;
+      grassStages[key] = {stage: stage.stage, epochs, networkPoints: stage.networkPoints,
+        observedAt: stage.observedAt};
+    }
+  }
+  const currentGrassStage = validStage(grass?.currentStage) ? grassStages[grass.currentStage] : null;
+  const grassStageFields = currentGrassStage && validEpoch(grass.currentEpoch) &&
+    currentGrassStage.epochs[grass.currentEpoch] &&
+    nonnegative(grass.stageNetworkPoints) !== null &&
+    Math.abs(grass.stageNetworkPoints - currentGrassStage.networkPoints) < 1e-7
+    ? {currentStage:grass.currentStage, currentEpoch:grass.currentEpoch,
+        stageNetworkPoints:currentGrassStage.networkPoints, stages:grassStages,
+        stageHistoryCurrent:grass.stageHistoryCurrent === true}
+    : {};
   const grassObservation = validStamp(grass?.lastSyncedAt) &&
     [grass.uptimeSeconds, grass.uptimePoints, grass.networkPoints].every(
       value => nonnegative(value) !== null)
     ? {lastSyncedAt: grass.lastSyncedAt, uptimeSeconds: grass.uptimeSeconds,
-        uptimePoints: grass.uptimePoints, networkPoints: grass.networkPoints,
+        uptimePoints: grass.uptimePoints, networkPoints: grass.networkPoints, ...grassStageFields,
         networks: Array.isArray(grass.networks) ? grass.networks.slice(0, 100)
           .filter(row => row && typeof row === "object" && !Array.isArray(row))
           .map(row => ({name: textField(row.name), status: textField(row.status),
