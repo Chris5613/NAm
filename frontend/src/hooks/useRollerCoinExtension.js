@@ -1,10 +1,12 @@
 import { ROLLERCOIN_COINS, trackedRollerCoins, readRollerCoinSelection, ROLLERCOIN_SELECTION_KEY, updateRollerCoinCoinWallet } from "@/lib/rollerCoinCoins";
 import { remoteStorage, subscribe } from "@/lib/serverStore";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, createElement, useContext, useCallback, useEffect, useRef, useState } from "react";
 import {
   getCurrentMonthKey,
   getTodayKey,
   loadRollerCoinTracker,
+  saveRollerCoinTracker,
+  ROLLERCOIN_TRACKER_KEY,
 } from "@/lib/yieldFarmingAccounting";
 import {
   latestRollerCoinTimestamp,
@@ -186,9 +188,24 @@ export function updateRollerCoinTracker(
   };
 }
 
-export function useRollerCoinExtension() {
+function useRollerCoinExtensionController() {
   const [rollerCoinTracker, setRollerCoinTracker] =
     useState(loadRollerCoinTracker);
+  // All signed-in pages use this single controller. Read the current
+  // server-backed store before applying each message, not page-local state.
+  useEffect(() => subscribe(key => {
+    if (key === null || key === ROLLERCOIN_TRACKER_KEY) {
+      setRollerCoinTracker(loadRollerCoinTracker());
+    }
+  }), []);
+  const persistRollerCoinPayload = useCallback(payload => {
+    const current = loadRollerCoinTracker();
+    const next = updateRollerCoinTracker(current, payload);
+    if (next !== current) {
+      saveRollerCoinTracker(next);
+      setRollerCoinTracker(next);
+    }
+  }, []);
   const [rollerCoinConnected, setRollerCoinConnected] = useState(false);
   const [rollerCoinAuthenticated, setRollerCoinAuthenticated] = useState(false);
   const [rollerCoinOpen, setRollerCoinOpen] = useState(false);
@@ -220,7 +237,7 @@ export function useRollerCoinExtension() {
   const extensionSelectionRef = useRef(false);
   const importRollerCoinPayload = useCallback(payload => {
     if (payload?.currency && String(payload.currency).toUpperCase() !== "TRX") {
-      setRollerCoinTracker(current => updateRollerCoinTracker(current,payload));
+      persistRollerCoinPayload(payload);
       if (trackedCoinsRef.current.includes(String(payload.currency).toUpperCase())) {
         setRollerCoinSyncing(false);
         setRollerCoinMessage(payload.currency + " wallet synced.");
@@ -246,9 +263,7 @@ export function useRollerCoinExtension() {
     }
 
     const trxPrice = Number(payload?.trx_usd_price) || 0;
-    setRollerCoinTracker(current =>
-      updateRollerCoinTracker(current, payload)
-    );
+    persistRollerCoinPayload(payload);
 
     if(!trackedCoinsRef.current.includes("TRX")) return;
     setRollerCoinSyncing(false);
@@ -257,7 +272,7 @@ export function useRollerCoinExtension() {
         ? `Imported ${rows.length} RollerCoin day${rows.length === 1 ? "" : "s"} into Project Income.`
         : `Imported ${rows.length} RollerCoin day${rows.length === 1 ? "" : "s"}, but TRX price could not be loaded.`
     );
-  }, []);
+  }, [persistRollerCoinPayload]);
 
   const lastRollerCoinWalletRequestRef = useRef(0);
   const requestRollerCoinLatest = useCallback(() => {
@@ -401,6 +416,7 @@ export function useRollerCoinExtension() {
     window.addEventListener("message", handleMessage);
     const firstRequest = window.setTimeout(requestRollerCoinLatest, 400);
     const secondRequest = window.setTimeout(requestRollerCoinLatest, 1400);
+    const poll = window.setInterval(requestRollerCoinLatest, 60000);
     const handleFocus = () => requestRollerCoinLatest();
     window.addEventListener("focus", handleFocus);
 
@@ -409,6 +425,7 @@ export function useRollerCoinExtension() {
       window.removeEventListener("focus", handleFocus);
       window.clearTimeout(firstRequest);
       window.clearTimeout(secondRequest);
+      window.clearInterval(poll);
     };
   }, [importRollerCoinPayload, requestRollerCoinLatest]);
 
@@ -446,4 +463,17 @@ export function useRollerCoinExtension() {
     syncRollerCoinRange,
     requestRollerCoinLatest,
   };
+}
+
+const RollerCoinExtensionContext = createContext(null);
+
+export function RollerCoinExtensionProvider({children}) {
+  const controller = useRollerCoinExtensionController();
+  return createElement(RollerCoinExtensionContext.Provider, {value:controller}, children);
+}
+
+export function useRollerCoinExtension() {
+  const controller = useContext(RollerCoinExtensionContext);
+  if (!controller) throw new Error("RollerCoinExtensionProvider is missing");
+  return controller;
 }
