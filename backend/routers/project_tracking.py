@@ -39,6 +39,7 @@ from ..bitcoin_valuation import wallet_evidence, combine_crypto_valuation
 from ..provider_stats import current_keys, provider_stats, rollercoin_stats
 from ..provider_monthly_income import monthly_provider_income
 from ..reward_tracker import overlay_pokeidle_income, apply_confirmed_pokeidle_drop
+from ..rollercoin_gap_allocation import corrected_rollercoin_day
 from ..financial_current_journal import current_financial_ledger
 from ..financial_close_readiness import financial_close_readiness
 from ..financial_historical_ledger import (historical_trial_balance, persisted_historical_trial_inputs,
@@ -977,6 +978,11 @@ async def store_daily_earnings(
     monotonic_sources = monotonic_daily_sources(
         monotonic_sources, incoming["sources"]
     )
+    # A user-approved date reallocation is an exception to display high-water;
+    # stale browser receipts must not restore the misdated income.
+    rollercoin_corrected = corrected_rollercoin_day(setting(db,user.id,"project_income_rollercoin_tracker_v2"),day)
+    if rollercoin_corrected is not None:
+        monotonic_sources["RollerCoin"] = rollercoin_corrected
     calculated = daily_income_summary(monotonic_sources)
     if (not history or
         abs(float(history[-1].get("totalUsd") or 0) - calculated["totalUsd"]) > 0.000001 or
