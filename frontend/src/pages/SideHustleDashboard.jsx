@@ -9,9 +9,8 @@ import YieldFarmingPage from "@/pages/YieldFarmingPage";
 import { buildDatedMonthDisplay, todayProjectsDisplayTotal } from "@/lib/earningsDisplay";
 import { useSaladExtension } from "@/hooks/useSaladExtension";
 import { useUnetworkExtension } from "@/hooks/useUnetworkExtension";
-import { useRollerCoinExtension } from "@/hooks/useRollerCoinExtension";
 import { useKryptexExtension } from "@/hooks/useKryptexExtension";
-import { saveSaladTracker, saveUnetworkTracker, saveRollerCoinTracker } from "@/lib/yieldFarmingAccounting";
+import { saveSaladTracker, saveUnetworkTracker } from "@/lib/yieldFarmingAccounting";
 import { useBackendEarningsDashboard } from "@/hooks/useBackendEarningsDashboard";
 import { useCryptoDashboardSnapshot } from "@/hooks/useCryptoDashboardSnapshot";
 import { backendCryptoProviderIncomeRows } from "@/lib/cryptoDashboardIncomeRows";
@@ -145,19 +144,16 @@ function projectTableMeta(name) {
 function OverviewProviderSync() {
   const { saladTracker, requestSaladLatest, syncSaladBalance } = useSaladExtension();
   const { unetworkTracker, requestUnetworkLatest, syncUnetworkBalance } = useUnetworkExtension();
-  const { rollerCoinTracker, requestRollerCoinLatest } = useRollerCoinExtension();
   const { requestKryptexLatest } = useKryptexExtension();
 
   useEffect(() => { if (saladTracker) saveSaladTracker(saladTracker); }, [saladTracker]);
   useEffect(() => { if (unetworkTracker) saveUnetworkTracker(unetworkTracker); }, [unetworkTracker]);
-  useEffect(() => { if (rollerCoinTracker) saveRollerCoinTracker(rollerCoinTracker); }, [rollerCoinTracker]);
 
   useEffect(() => {
     const sync = () => {
       if (document.hidden) return;
       requestSaladLatest();
       requestUnetworkLatest();
-      requestRollerCoinLatest();
       requestKryptexLatest();
     };
     // Ask the extensions for a fresh reading, not just a cached balance.
@@ -176,7 +172,7 @@ function OverviewProviderSync() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [requestSaladLatest, syncSaladBalance, requestUnetworkLatest,
-      syncUnetworkBalance, requestRollerCoinLatest, requestKryptexLatest]);
+      syncUnetworkBalance, requestKryptexLatest]);
   return null;
 }
 
