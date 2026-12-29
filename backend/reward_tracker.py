@@ -303,10 +303,10 @@ def _apply_confirmed_boss_token(tracker, user_id):
     if not account.get("rareMarketIds"):
         account["rareMarketIds"] = list(account.get("marketRows", {}))
     _apply_drop_income(account)
-    return _aggregate_accounts({**accounts, "cloud98":account})
+    return _aggregate_accounts({**accounts, "cloud98":account}, tracker.get("rareItemQuotes"))
 
 
-def apply_confirmed_pokeidle_drop(tracker, user_id):
+def _apply_confirmed_key_fragment(tracker, user_id):
     tracker = _apply_confirmed_boss_token(tracker, user_id)
     if user_id != 1 or not isinstance(tracker, dict):
         return tracker
@@ -339,14 +339,84 @@ def apply_confirmed_pokeidle_drop(tracker, user_id):
         "quantity":event["quantity"], "held":event["quantity"], "unitGems":143,
         "source":"estimated-inventory-increase", "detectedAt":event["at"]})
     _apply_drop_income(account)
-    return _aggregate_accounts({**accounts, "cloud98":account})
+    return _aggregate_accounts({**accounts, "cloud98":account}, tracker.get("rareItemQuotes"))
 
 
-def _aggregate_accounts(accounts):
+def _known_rare_quotes(accounts, stored=None):
+    """Seed a per-user price cache from existing holdings only once per ID."""
+    quotes = deepcopy(stored or {})
+    seed = {}
+    for account in accounts.values():
+        stamp = account.get("rareItemsSeenAt") or account.get("lastSyncedAt") or ""
+        for item in account.get("rareItems", []):
+            key, price = item["itemId"], item.get("averageGemPrice")
+            if price is not None and key not in quotes and (
+                key not in seed or stamp > seed[key]["at"]
+            ):
+                seed[key] = {"gems":price, "at":stamp}
+    quotes.update(seed)
+    return quotes
+
+
+def _share_rare_quotes(accounts, quotes):
+    """Revalue inventory, and only backfill still-held recorded unpriced drops."""
+    updated = {}
+    for identity, prior in accounts.items():
+        account = deepcopy(prior)
+        lots = account.get("rareDropLots", [])
+        notifications = account.get("dropNotifications", [])
+        changed_income = False
+        for item in account.get("rareItems", []):
+            key = item["itemId"]
+            quote = quotes.get(key)
+            if quote is None:
+                continue
+            item["averageGemPrice"] = quote["gems"]
+            pending = [e for e in notifications if e.get("itemId") == key
+                       and e.get("unitGems") is None
+                       and e.get("source") == "estimated-inventory-increase"
+                       and not any(l["itemId"] == key and l.get("detectedAt") == e["at"] for l in lots)]
+            spare = item["quantity"] - sum(l["held"] for l in lots if l["itemId"] == key)
+            # If the holding cannot cover all pending quantities, or a later
+            # transaction could have sold/replaced them, leave them unpriced.
+            if not pending or spare < sum(e["quantity"] for e in pending):
+                continue
+            earliest = min(e["at"] for e in pending)
+            trades = [*account.get("walletRows", {}).values(), *account.get("marketRows", {}).values()]
+            if any(r.get("kind") in ("sale","purchase") and r.get("at", "") >= earliest for r in trades):
+                continue
+            for event in pending:
+                event["unitGems"] = quote["gems"]
+                lots.append({"itemId":key, "name":event["name"], "date":event["date"],
+                    "quantity":event["quantity"], "held":event["quantity"],
+                    "unitGems":quote["gems"], "source":"estimated-inventory-increase",
+                    "detectedAt":event["at"]})
+                changed_income = True
+        if changed_income:
+            account["rareDropLots"] = lots
+            _apply_drop_income(account)
+        updated[identity] = account
+    return updated
+
+
+def apply_confirmed_pokeidle_drop(tracker, user_id):
+    tracker = _apply_confirmed_key_fragment(tracker, user_id)
+    if not isinstance(tracker, dict) or not isinstance(tracker.get("accounts"), dict):
+        return tracker
+    accounts = tracker["accounts"]
+    quotes = _known_rare_quotes(accounts, tracker.get("rareItemQuotes"))
+    if not quotes:
+        return tracker
+    return _aggregate_accounts(_share_rare_quotes(accounts, quotes), quotes)
+
+
+def _aggregate_accounts(accounts, quotes=None):
     # Keep provider-facing top-level fields compatible with all accounting
     # consumers; only confirmed wallet credits enter these sums.
     entries = list(accounts.values())
     result = {"accounts": accounts, "accountCount": len(entries)}
+    if quotes:
+        result["rareItemQuotes"] = quotes
     for key in ("gems", "salesGems", "purchaseGems", "depositGems",
                 "withdrawalGems", "pvpRewardGems", "walletUnparsedRows"):
         result[key] = sum(a.get(key, 0) or 0 for a in entries)
@@ -388,6 +458,7 @@ def merge_observation(provider, previous, payload, observed):
             raise ValueError("Legacy account has unassigned history; contact NAm before enabling multiple accounts")
     if identity not in accounts and len(accounts) >= 8:
         raise ValueError("Eight PokeIdle accounts already tracked")
+    quotes = _known_rare_quotes(accounts, previous.get("rareItemQuotes"))
     prior = accounts.get(identity, {})
     if prior.get("lastSyncedAt") and datetime.fromisoformat(prior["lastSyncedAt"]) >= observed:
         return previous
@@ -400,6 +471,10 @@ def merge_observation(provider, previous, payload, observed):
         account["pcName"] = pc.strip()
     if payload.get("rareItemsSeen") is True:
         inventory = _rare_items(payload.get("rareItems"))
+        for item in inventory:
+            price, key = item["averageGemPrice"], item["itemId"]
+            if price is not None and (key not in quotes or observed.isoformat() >= quotes[key]["at"]):
+                quotes[key] = {"gems":price, "at":observed.isoformat()}
         if payload.get("rareItemsPartial") is True:
             allowed = {"i70000", "i70011", "i70012", "i70013", "i70018"}
             rows = payload["rareItems"]
@@ -407,24 +482,18 @@ def merge_observation(provider, previous, payload, observed):
                 raise ValueError("Invalid Outland item")
             touched = {row["itemId"] for row in rows}
             inventory = [dict(item) for item in prior.get("rareItems", []) if item["itemId"] in allowed and item["itemId"] not in touched] + inventory
-            prices = {item["itemId"]: item.get("averageGemPrice") for item in prior.get("rareItems", [])}
-            for item in inventory:
-                if item["averageGemPrice"] is None:
-                    item["averageGemPrice"] = prices.get(item["itemId"])
-        # Read-only sockets may supply quantities without market prices.
-        # Retain a reported price first; the Dec 28 observed RMT quote
-        # is a fallback until a fresh market price is provided.
         for item in inventory:
-            if item["itemId"] == "i70011" and item["averageGemPrice"] is None:
-                last = next((i.get("averageGemPrice") for i in prior.get("rareItems", [])
-                             if i["itemId"] == "i70011" and i.get("averageGemPrice") is not None), None)
-                item["averageGemPrice"] = last if last is not None else 143
+            key = item["itemId"]
+            if key == "i70011" and key not in quotes:
+                quotes[key] = {"gems":143, "at":"2026-12-29T07:19:31.242000+00:00"}
+            if key in quotes:
+                item["averageGemPrice"] = quotes[key]["gems"]
         _update_rare_drops(prior, account, inventory, observed)
         account["rareItems"] = inventory
         account["rareItemsSeenAt"] = observed.isoformat()
     _apply_drop_income(account)
     accounts[identity] = account
-    return _aggregate_accounts(accounts)
+    return _aggregate_accounts(_share_rare_quotes(accounts, quotes), quotes)
 
 
 def overlay_pokeidle_income(history, tracker, current_month):
