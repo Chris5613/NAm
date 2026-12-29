@@ -405,6 +405,10 @@ def apply_confirmed_pokeidle_drop(tracker, user_id):
         return tracker
     accounts = tracker["accounts"]
     quotes = _known_rare_quotes(accounts, tracker.get("rareItemQuotes"))
+    # Owner's Dec 29 screenshot independently shows the 7-day RMT
+    # Sacrifice Bone average of 5 Gems. Seed once, never override fresh quotes.
+    if user_id == 1 and "i70018" not in quotes:
+        quotes["i70018"] = {"gems":5, "at":"2026-12-29T13:45:48+00:00"}
     if not quotes:
         return tracker
     return _aggregate_accounts(_share_rare_quotes(accounts, quotes), quotes)
