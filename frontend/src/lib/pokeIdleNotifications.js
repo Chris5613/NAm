@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { createContext, createElement, useContext, useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/apiClient";
 export const pokeIdleEndpoint = "/api/project-tracking/reward-tracker/pokeidle";
 export const visiblePokeIdleAccounts = snapshot => Object.values(snapshot?.accounts || {}).filter(a => a && a.username);
 const ACK_EVENT = "nam:pokeidle:acknowledged";
@@ -64,4 +65,51 @@ export function usePokeIdleAcknowledged(userId) {
     window.dispatchEvent(new CustomEvent(ACK_EVENT, {detail:{key, ids:saved}}));
   };
   return [ids, acknowledge];
+}
+
+const SnapshotContext = createContext(null);
+const emptySnapshot = {snapshot:null, error:"", loading:true};
+export function PokeIdleSnapshotProvider({user, children}) {
+  const identity = user ? String(user.id ?? user.username ?? "signed-in") : null;
+  const [state, setState] = useState(() => ({identity, ...emptySnapshot}));
+  useEffect(() => {
+    setState({identity, ...emptySnapshot});
+    if (identity === null) return;
+    let cancelled = false, busy = false;
+    const refresh = async () => {
+      if (busy || cancelled) return;
+      busy = true;
+      try {
+        const snapshot = await api.get(pokeIdleEndpoint + "?_=" + Date.now());
+        if (!cancelled) setState({identity, snapshot:snapshot || {}, error:"", loading:false});
+      } catch (error) {
+        if (!cancelled) setState(prior => ({...prior, identity, error:error.message || "Could not refresh PokeIdle", loading:false}));
+      } finally { busy = false; }
+    };
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    const visibility = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [identity]);
+  const current = state.identity === identity ? state : emptySnapshot;
+  const [acknowledged, acknowledge] = usePokeIdleAcknowledged(user?.id);
+  const accounts = useMemo(() => visiblePokeIdleAccounts(current.snapshot), [current.snapshot]);
+  const feed = useMemo(() => pokeIdleDropFeed(accounts), [accounts]);
+  const unread = useMemo(() => unreadPokeIdleDrops(feed, acknowledged), [feed, acknowledged]);
+  const unreadQuantity = useMemo(() => unreadPokeIdleQuantity(feed, acknowledged), [feed, acknowledged]);
+  return createElement(SnapshotContext.Provider, {value:{...current, accounts, feed, unread, unreadQuantity, acknowledged, acknowledge}}, children);
+}
+export function usePokeIdleSnapshot() {
+  const value = useContext(SnapshotContext);
+  if (!value) throw new Error("PokeIdleSnapshotProvider is missing");
+  return value;
 }
