@@ -195,3 +195,23 @@ def test_shared_rare_item_quote_backfills_and_persists_across_accounts():
     r = merge_observation("pokeidle",r,payload("A",1,None),NOW+timedelta(minutes=7))
     assert r["accounts"]["a"]["rareItems"][0]["averageGemPrice"] == 100
     assert r["lifetimeEarnedUsd"] == 1.737
+
+
+def test_sacrifice_bone_reference_price_backfills_recorded_drop():
+    from backend.reward_tracker import apply_confirmed_pokeidle_drop
+    at = "2026-12-29T13:42:31.251000+00:00"
+    account = {"username":"Cloud96","gems":0,"rareItemsSeenAt":at,
+       "rareItems":[{"itemId":"i70018","name":"Sacrifice Bone","quantity":1,"averageGemPrice":None}],
+       "dropNotifications":[{"id":at+":i70018","itemId":"i70018","name":"Sacrifice Bone",
+          "at":at,"date":"2026-12-29","quantity":1,"unitGems":None,"source":"estimated-inventory-increase"}]}
+    tracker = {"accounts":{"cloud96":account}}
+    assert apply_confirmed_pokeidle_drop(tracker,2) == tracker
+    r = apply_confirmed_pokeidle_drop(tracker,1)
+    assert r["accounts"]["cloud96"]["rareItems"][0]["averageGemPrice"] == 5
+    assert r["earnedDailyUsd"] == {"2026-12-29":.045}
+    assert apply_confirmed_pokeidle_drop(r,1) == r
+    p = {"username":"Cloud96","gems":0,"rareItemsSeen":True,"rareItemsPartial":True,
+         "rareItems":[{"itemId":"i70018","name":"Sacrifice Bone","quantity":2,"averageGemPrice":6}]}
+    r = merge_observation("pokeidle",r,p,datetime.fromisoformat(at)+timedelta(minutes=10))
+    assert r["rareItemQuotes"]["i70018"]["gems"] == 6
+    assert r["lifetimeEarnedUsd"] == .099
