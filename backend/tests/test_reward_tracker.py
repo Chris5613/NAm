@@ -141,3 +141,31 @@ def test_pc_groups_and_new_drop_notifications():
     r = merge_observation("pokeidle",r,{"username":"CLOUD1","gems":4},NOW+timedelta(minutes=12))
     assert r["accountCount"] == 2 and r["gems"] == 9
     assert r["accounts"]["cloud1"]["pcName"] == "Oregon"
+
+
+def test_key_fragment_quote_and_existing_drop_correction():
+    from backend.reward_tracker import apply_confirmed_pokeidle_drop
+    at = "2026-12-29T07:19:31.242000+00:00"
+    a = {"username":"Cloud98", "gems":0, "rareItemsSeenAt":at, "lastSyncedAt":at,
+         "confirmedDec27BossToken":True,
+         "rareItems":[{"itemId":"i70011","name":"Key Fragment","quantity":1,"averageGemPrice":None}],
+         "dropNotifications":[{"id":at+":i70011","itemId":"i70011","name":"Key Fragment",
+             "at":at,"date":"2026-12-28","quantity":1,"unitGems":None}]}
+    tracker = {"accounts":{"cloud98":a}}
+    corrected = apply_confirmed_pokeidle_drop(tracker,1)
+    assert corrected["earnedDailyUsd"] == {"2026-12-28":1.287}
+    assert corrected["balanceUsd"] == 0
+    assert corrected["accounts"]["cloud98"]["rareItems"][0]["averageGemPrice"] == 143
+    assert apply_confirmed_pokeidle_drop(corrected,1) == corrected
+    p = {"username":"Cloud98","gems":0,"rareItemsSeen":True,"rareItemsPartial":True,
+         "rareItems":[{"itemId":"i70011","name":"Key Fragment","quantity":1,"averageGemPrice":None}]}
+    r = merge_observation("pokeidle",corrected,p,datetime.fromisoformat(at)+timedelta(minutes=1))
+    assert r["lifetimeEarnedUsd"] == 1.287
+    assert len(r["accounts"]["cloud98"]["rareDropLots"]) == 1
+    p["rareItems"][0]["quantity"] = 2
+    r = merge_observation("pokeidle",r,p,datetime.fromisoformat(at)+timedelta(minutes=2))
+    assert r["lifetimeEarnedUsd"] == 2.574
+    p["rareItems"][0]["averageGemPrice"] = 150
+    r = merge_observation("pokeidle",r,p,datetime.fromisoformat(at)+timedelta(minutes=3))
+    assert r["accounts"]["cloud98"]["rareItems"][0]["averageGemPrice"] == 150
+    assert r["lifetimeEarnedUsd"] == 2.574
