@@ -341,3 +341,25 @@ test("PokeIdle rare inventories survive cache round-trip with distinct usernames
   expect(first.projectObservations.pokeidle.accounts[0].walletRows).toBeUndefined();
   expect(first.todayTotalUsd).toBe(data.todayTotalUsd);
 });
+
+test("Grass current stage totals and distinct epochs survive live validation and cache round-trip", () => {
+  const data = backend(), storage = store(), stamp = "2026-11-14T15:42:00Z";
+  data.projectObservations = {grass:{lastSyncedAt:stamp, uptimeSeconds:751320, uptimePoints:44126.9,
+    networkPoints:1370.7505, currentStage:3, currentEpoch:7, stageHistoryCurrent:true,
+    stageNetworkPoints:2307.7973, stages:{"3":{stage:3, observedAt:stamp,
+      networkPoints:2307.7973, epochs:{"6":{epoch:6,networkPoints:937.0468},
+        "7":{epoch:7,networkPoints:1370.7505}}}}}};
+  const checked = validateBackendEarningsSnapshot(data,"2026-11","2026-11-14");
+  expect(checked.projectObservations.grass.stageNetworkPoints).toBe(2307.7973);
+  expect(checked.projectObservations.grass.currentStage).toBe(3);
+  expect(checked.projectObservations.grass.stages["3"].epochs["6"].networkPoints).toBe(937.0468);
+  expect(checked.projectObservations.grass.networkPoints).toBe(1370.7505);
+  writeBackendEarningsCache(7,"2026-11",data,storage);
+  const cached = readBackendEarningsCache(7,"2026-11","2026-11-14",storage).data;
+  expect(cached.projectObservations.grass).toEqual(checked.projectObservations.grass);
+  expect(cached.todaySources.Grass).toBeUndefined();
+  data.projectObservations.grass.stageHistoryCurrent = false;
+  expect(validateBackendEarningsSnapshot(data,"2026-11","2026-11-14").projectObservations.grass.stageHistoryCurrent).toBe(false);
+  data.projectObservations.grass.stageNetworkPoints = 99999;
+  expect(validateBackendEarningsSnapshot(data,"2026-11","2026-11-14").projectObservations.grass.stageNetworkPoints).toBeUndefined();
+});
