@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/apiClient";
+import { getKryptexExtensionState } from "@/lib/kryptexExtensionSync";
 import { kryptexIncrease } from "@/lib/kryptexEarnings";
 import {
   recordKryptexDailyBalance,
@@ -159,7 +160,9 @@ export function useKryptexExtension() {
     // The backend accepts account chart observations independently of local telemetry.
     if (payload?.machine?.id) {
       setKryptexConnected(true);
-      setKryptexMessage(kryptexStatusMessage(payload));
+      // The global bridge reports server acknowledgement separately.
+      const state = getKryptexExtensionState();
+      if (!state.last_upload_status) setKryptexMessage("Kryptex chart captured; checking NAM upload.");
       return;
     }
 
@@ -184,6 +187,24 @@ export function useKryptexExtension() {
     setKryptexTracker(next);
     setKryptexConnected(true);
     setKryptexMessage(kryptexStatusMessage(payload));
+  }, []);
+
+  useEffect(() => {
+    const reportUpload = () => {
+      const state = getKryptexExtensionState();
+      if (state.last_upload_status === "failed") {
+        setKryptexMessage("NAM upload failed: " + (state.last_upload_error || "Retrying automatically."));
+      } else if (state.last_upload_status === "paused") {
+        setKryptexMessage("Kryptex automatic sync is disabled in NAM.");
+      } else if (state.last_upload_status === "accepted") {
+        setKryptexMessage(kryptexStatusMessage(state.last_payload));
+      } else if (state.last_upload_status === "sending") {
+        setKryptexMessage("Kryptex chart captured; uploading to NAM.");
+      }
+    };
+    reportUpload();
+    window.addEventListener("kryptex-extension-update", reportUpload);
+    return () => window.removeEventListener("kryptex-extension-update", reportUpload);
   }, []);
 
   useEffect(() => {
