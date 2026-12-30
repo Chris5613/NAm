@@ -14,7 +14,12 @@ BOSS_GEM_AVERAGES = {
     "Mega Shiny Stone Fragment": 607,
     "Z-Move Fragment": 323,
     "AoE TM Disk Piece": 415,
+    "Shiny Egg Fragment": 411,
+    "Safari Ticket": 294,
+    "Mystic Ticket": 11000,
 }
+NEW_RARE_QUOTE_DATE = "2026-12-29T00:00:00+00:00"  # recent community market snapshot
+NEW_RARE_NAMES = {"Shiny Egg Fragment", "Safari Ticket", "Mystic Ticket"}
 BOSS_QUOTE_DATE = "2026-12-30T13:57:00+00:00"  # community market 7-day sales average, 10:57 BRT
 
 
@@ -510,7 +515,7 @@ def merge_observation(provider, previous, payload, observed):
                     baseline_ids.add(key)
                     known_boss[key] = name
                 if key not in quotes:
-                    quotes[key] = {"gems": BOSS_GEM_AVERAGES[name], "at": BOSS_QUOTE_DATE}
+                    quotes[key] = {"gems": BOSS_GEM_AVERAGES[name], "at": NEW_RARE_QUOTE_DATE if name in NEW_RARE_NAMES else BOSS_QUOTE_DATE}
             account["bossItemIdsSeen"] = known_boss
         for item in inventory:
             price, key = item["averageGemPrice"], item["itemId"]
