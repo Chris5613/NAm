@@ -6,7 +6,6 @@ import {
   savePositions,
   saveProjectLogos,
   saveSaladTracker,
-  saveUnetworkTracker,
 } from "@/lib/yieldFarmingAccounting";
 
 export function useYieldPersistence({
@@ -16,7 +15,6 @@ export function useYieldPersistence({
   luloMonthlyBaselines,
   loopscaleHistory,
   saladTracker,
-  unetworkTracker,
 }) {
   useEffect(() => savePositions(manualPositions), [manualPositions]);
   useEffect(() => saveProjectLogos(projectLogos), [projectLogos]);
@@ -24,5 +22,4 @@ export function useYieldPersistence({
   useEffect(() => saveLuloMonthlyBaselines(luloMonthlyBaselines), [luloMonthlyBaselines]);
   useEffect(() => saveLoopscaleHistory(loopscaleHistory), [loopscaleHistory]);
   useEffect(() => saveSaladTracker(saladTracker), [saladTracker]);
-  useEffect(() => saveUnetworkTracker(unetworkTracker), [unetworkTracker]);
 }
