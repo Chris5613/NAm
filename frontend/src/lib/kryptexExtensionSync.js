@@ -30,6 +30,8 @@ function defaultState() {
     last_applied_synced_at: null,
     last_applied_received_at: null,
     auto_sync_enabled: true,
+    last_upload_status: null,
+    last_upload_error: null,
   };
 }
 
@@ -78,6 +80,7 @@ export async function applyKryptexExtensionPayload(payload) {
   });
 
   if (state.auto_sync_enabled === false) {
+    setKryptexExtensionState({last_upload_status: "paused", last_upload_error: null});
     return { applied: false, reason: "auto_sync_off" };
   }
 
@@ -94,6 +97,7 @@ export async function applyKryptexExtensionPayload(payload) {
     ? status
     : null;
   if (!machineStatus && !hasEarnings) {
+    setKryptexExtensionState({last_upload_status: "no_observation", last_upload_error: null});
     return { applied: false, reason: config?.enabled ? "no_observation" : "tracking_disabled" };
   }
   const signature = JSON.stringify([
@@ -105,6 +109,7 @@ export async function applyKryptexExtensionPayload(payload) {
     return { applied: false, reason: "already_applied" };
   }
 
+  setKryptexExtensionState({last_upload_status: "sending", last_upload_error: null});
   try {
     const result = await api.post("/api/project-tracking/kryptex/machine", {
       machine: payload.machine || null,
@@ -127,10 +132,14 @@ export async function applyKryptexExtensionPayload(payload) {
     setKryptexExtensionState({
       last_applied_synced_at: syncedAt,
       last_applied_received_at: new Date().toISOString(),
+      last_upload_status: "accepted",
+      last_upload_error: null,
     });
     return { applied: true, ...result };
   } catch (error) {
-    return { applied: false, reason: "exception", error: error?.message };
+    const message = error?.message || "NAM did not accept the Kryptex upload.";
+    setKryptexExtensionState({last_upload_status: "failed", last_upload_error: message});
+    return { applied: false, reason: "exception", error: message };
   }
 }
 
@@ -141,7 +150,7 @@ export function installKryptexExtensionListener() {
   listenerInstalled = true;
 
   window.addEventListener("message", async (event) => {
-    if (event.origin !== window.location.origin) return;
+    if (event.origin !== window.location.origin || event.source !== window) return;
     const data = event?.data;
     if (!data || data.source !== EXT_SOURCE) return;
 
@@ -155,6 +164,18 @@ export function installKryptexExtensionListener() {
       await enqueueApply(data.payload);
     }
   });
+
+  // READY can be emitted before the authenticated React app mounts. Pull the
+  // saved capture immediately and retry while NAM is visible, including after
+  // a temporary backend failure. Successful identical payloads are deduped.
+  const request = () => {
+    if (document.visibilityState === "visible") requestLatestKryptexFromExtension();
+  };
+  requestLatestKryptexFromExtension();
+  window.addEventListener("focus", request);
+  window.addEventListener("online", request);
+  document.addEventListener("visibilitychange", request);
+  window.setInterval(request, 30000);
 }
 
 export function syncKryptexFromExtensionNow({ timeoutMs = 4000 } = {}) {
