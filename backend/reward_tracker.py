@@ -6,6 +6,17 @@ from zoneinfo import ZoneInfo
 import re
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
+# Boss reward names are exact canonical English names learned by the read-only
+# extension from the game's named catalog, never guessed item IDs.
+OUTLAND_IDS = {"i70000", "i70011", "i70012", "i70013", "i70018"}
+BOSS_GEM_AVERAGES = {
+    "Mega Stone Fragment": 92,
+    "Mega Shiny Stone Fragment": 607,
+    "Z-Move Fragment": 323,
+    "AoE TM Disk Piece": 415,
+}
+BOSS_QUOTE_DATE = "2026-12-30T13:57:00+00:00"  # community market 7-day sales average, 10:57 BRT
+
 
 def numeric(value, name, maximum=1e15):
     if type(value) not in (int, float) or not isfinite(value) or not 0 <= value <= maximum:
@@ -204,7 +215,7 @@ def _apply_drop_income(account):
     return account
 
 
-def _update_rare_drops(prior, account, inventory, observed):
+def _update_rare_drops(prior, account, inventory, observed, baseline_ids=()):
     day = observed.astimezone(PACIFIC).date().isoformat()
     lots = deepcopy(prior.get("rareDropLots", []))
     allocations = dict(prior.get("rareSaleAllocations", {}))
@@ -223,6 +234,9 @@ def _update_rare_drops(prior, account, inventory, observed):
         after = {i["itemId"]: i for i in inventory}
         purchases = any(r["kind"] == "purchase" for r in [*new_wallet.values(), *new_market.values()])
         for item in inventory:
+            # A newly observed boss item is a baseline, not proof of a new drop.
+            if item["itemId"] in baseline_ids:
+                continue
             change = item["quantity"] - before.get(item["itemId"], 0)
             if change > 0 and not purchases:
                 notifications.append({"id": observed.isoformat() + ":" + item["itemId"],
@@ -475,16 +489,36 @@ def merge_observation(provider, previous, payload, observed):
         account["pcName"] = pc.strip()
     if payload.get("rareItemsSeen") is True:
         inventory = _rare_items(payload.get("rareItems"))
+        baseline_ids = set()
+        if payload.get("rareItemsPartial") is True:
+            rows = payload["rareItems"]
+            known_boss = dict(prior.get("bossItemIdsSeen", {}))
+            # Validate even zero-count rows before accepting learned identities.
+            for row in rows:
+                key, name = row["itemId"], row["name"].strip()
+                if key in OUTLAND_IDS:
+                    if name in BOSS_GEM_AVERAGES:
+                        raise ValueError("Boss reward conflicts with an Outland item ID")
+                    continue
+                if name not in BOSS_GEM_AVERAGES:
+                    raise ValueError("Invalid tracked rare item")
+                if key in known_boss and known_boss[key] != name:
+                    raise ValueError("Conflicting boss item name")
+                if name in known_boss.values() and known_boss.get(key) != name:
+                    raise ValueError("Conflicting boss item ID")
+                if key not in known_boss:
+                    baseline_ids.add(key)
+                    known_boss[key] = name
+                if key not in quotes:
+                    quotes[key] = {"gems": BOSS_GEM_AVERAGES[name], "at": BOSS_QUOTE_DATE}
+            account["bossItemIdsSeen"] = known_boss
         for item in inventory:
             price, key = item["averageGemPrice"], item["itemId"]
             if price is not None and (key not in quotes or observed.isoformat() >= quotes[key]["at"]):
                 quotes[key] = {"gems":price, "at":observed.isoformat()}
         if payload.get("rareItemsPartial") is True:
-            allowed = {"i70000", "i70011", "i70012", "i70013", "i70018"}
-            rows = payload["rareItems"]
-            if any(row["itemId"] not in allowed for row in rows):
-                raise ValueError("Invalid Outland item")
-            touched = {row["itemId"] for row in rows}
+            allowed = OUTLAND_IDS | set(account.get("bossItemIdsSeen", {}))
+            touched = {row["itemId"] for row in payload["rareItems"]}
             inventory = [dict(item) for item in prior.get("rareItems", []) if item["itemId"] in allowed and item["itemId"] not in touched] + inventory
         for item in inventory:
             key = item["itemId"]
@@ -492,7 +526,7 @@ def merge_observation(provider, previous, payload, observed):
                 quotes[key] = {"gems":143, "at":"2026-12-29T07:19:31.242000+00:00"}
             if key in quotes:
                 item["averageGemPrice"] = quotes[key]["gems"]
-        _update_rare_drops(prior, account, inventory, observed)
+        _update_rare_drops(prior, account, inventory, observed, baseline_ids)
         account["rareItems"] = inventory
         account["rareItemsSeenAt"] = observed.isoformat()
     _apply_drop_income(account)
@@ -521,4 +555,5 @@ def overlay_pokeidle_income(history, tracker, current_month):
                        "projectTotal": round(row["projectTotal"] + delta, 6),
                        "total": round(row["total"] + delta, 6)}
     return {**history, "months": [rows[k] for k in sorted(rows)]}
+
 
