@@ -161,7 +161,13 @@ export function installKryptexExtensionListener() {
     }
 
     if (data.type === MSG_PUSH) {
-      await enqueueApply(data.payload);
+      const result = await enqueueApply(data.payload);
+      // The extension must distinguish a captured chart from a server-accepted upload.
+      window.postMessage({source: APP_SOURCE, type: "KRYPTEX_UPLOAD_RESULT",
+        accepted: result.applied === true || result.reason === "already_applied",
+        captured_at: data.payload?.earnings?.captured_at || null,
+        reason: result.reason || null, error: result.error || null,
+      }, window.location.origin);
     }
   });
 
