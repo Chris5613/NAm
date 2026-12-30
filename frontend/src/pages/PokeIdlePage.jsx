@@ -22,13 +22,16 @@ const RARE_ITEMS = [
 const RARE_MARKET_FALLBACKS = {
   i70012: {gems:36, at:"2026-12-30", source:"Market average reported Dec 30, 2026"},
 };
-const BOSS_ITEMS = [
+const NAMED_RARE_ITEMS = [
   {id:"boss:mega", name:"Mega Stone Fragment", gems:92},
   {id:"boss:mega-shiny", name:"Mega Shiny Stone Fragment", gems:607},
   {id:"boss:z-move", name:"Z-Move Fragment", gems:323},
   {id:"boss:aoe", name:"AoE TM Disk Piece", gems:415},
+  {id:"rare:shiny-egg", name:"Shiny Egg Fragment", gems:411, boss:false, at:"2026-12-29"},
+  {id:"boss:safari", name:"Safari Ticket", gems:294, at:"2026-12-29"},
+  {id:"boss:mystic", name:"Mystic Ticket", gems:11000, at:"2026-12-29", source:"Community market 7-day average; only two sales in 30 days"},
 ];
-const bossNames = new Set(BOSS_ITEMS.map(item=>item.name));
+const bossNames = new Set(NAMED_RARE_ITEMS.filter(item=>item.boss!==false).map(item=>item.name));
 function ItemLabel({name}) {
   return <>{name}{bossNames.has(name) && <> <span className="text-[#fbcfe8]">(Boss Drop)</span></>}</>;
 }
@@ -54,7 +57,7 @@ export function rareItemValues(snapshot, accounts) {
     const market = RARE_MARKET_FALLBACKS[item.id];
     return market ? {...item, ...market} : {...item, gems:null, at:null};
   });
-  const boss = BOSS_ITEMS.map(item => {
+  const named = NAMED_RARE_ITEMS.map(item => {
     // Resolve real game IDs from named inventory rows; a catalog-only row
     // still displays the verified market average before anyone holds it.
     const holdings=accounts.flatMap(account=>(account.rareItems||[]).filter(row=>row.name===item.name).map(row=>({row,at:account.rareItemsSeenAt})));
@@ -62,22 +65,22 @@ export function rareItemValues(snapshot, accounts) {
     const actualId=latest?.row.itemId||holdings[0]?.row.itemId;
     const quote=actualId?snapshot?.rareItemQuotes?.[actualId]:null;
     const price=gemAmount(quote?.gems)??gemAmount(latest?.row.averageGemPrice)??item.gems;
-    return {...item,id:actualId||item.id,gems:price,at:quote?.at||latest?.at||"2026-12-30",
-      source:quote||latest?undefined:"Community market 7-day average, Dec 30, 2026"};
+    return {...item,id:actualId||item.id,gems:price,at:quote?.at||latest?.at||item.at||"2026-12-30",
+      source:quote||latest?undefined:item.source||`Community market 7-day average, ${item.at||"2026-12-30"}`};
   });
-  return [...regular,...boss];
+  return [...regular,...named];
 }
 
 export function accountRareValues(accounts, quotes) {
   const prices = new Map(quotes.map(quote => [quote.id, quote.gems]));
-  const bossPrices = new Map(quotes.filter(quote=>bossNames.has(quote.name)).map(quote=>[quote.name,quote.gems]));
+  const namedPrices = new Map(quotes.filter(quote=>NAMED_RARE_ITEMS.some(item=>item.name===quote.name)).map(quote=>[quote.name,quote.gems]));
   return accounts.map(account => {
     if (!account.rareItemsSeenAt || !Array.isArray(account.rareItems))
       return {username:account.username, gems:null, unpriced:0, unscanned:true};
     let gems = 0, known = 0, unpriced = 0;
     for (const item of account.rareItems) {
-      if ((!prices.has(item.itemId) && !bossPrices.has(item.name)) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
-      const price = bossPrices.has(item.name) ? bossPrices.get(item.name) : prices.get(item.itemId);
+      if ((!prices.has(item.itemId) && !namedPrices.has(item.name)) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
+      const price = namedPrices.has(item.name) ? namedPrices.get(item.name) : prices.get(item.itemId);
       if (price == null) unpriced += item.quantity;
       else { gems += item.quantity * price; known += item.quantity; }
     }
