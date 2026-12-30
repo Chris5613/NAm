@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Monitor } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/AuthContext";
 import { pokeIdleDropFeed, usePokeIdleSnapshot } from "@/lib/pokeIdleNotifications";
 export { pokeIdleDropFeed };
 
@@ -19,14 +20,76 @@ export function groupPokeIdleAccounts(accounts) {
   return [...grouped.values()].sort((a,b) => a.key === "unassigned" ? 1 : b.key === "unassigned" ? -1 : a.name.localeCompare(b.name));
 }
 
-// Every detected drop retains its own one-hour highlight.
+// Start each highlight when the drop is first presented on the foreground page.
 const HIGHLIGHT_MS = 60 * 60 * 1000;
-export function activePokeIdleDrops(feed, now = Date.now()) {
+function readFirstViewed(key) {
+  try {
+    const entries = JSON.parse(localStorage.getItem(key) || "[]");
+    return new Map(entries.filter(entry => Array.isArray(entry) && typeof entry[0] === "string" && Number.isFinite(entry[1])));
+  } catch { return new Map(); }
+}
+export function startPokeIdleHighlights(feed, firstViewed, acknowledged, visible, now = Date.now()) {
+  if (!visible) return firstViewed;
+  let next = firstViewed;
+  for (const event of feed) {
+    if (event.historical || acknowledged.has(event.key) || next.has(event.key)) continue;
+    if (next === firstViewed) next = new Map(firstViewed);
+    next.set(event.key, now);
+  }
+  return next;
+}
+export function activePokeIdleDrops(feed, firstViewed, now = Date.now()) {
   return feed.filter(event => {
     if (event.historical) return false;
-    const at = Date.parse(event.at || "");
-    return Number.isFinite(at) && at <= now && now - at < HIGHLIGHT_MS;
+    const viewed = firstViewed.get(event.key);
+    return Number.isFinite(viewed) && viewed <= now && now - viewed < HIGHLIGHT_MS;
   });
+}
+function usePokeIdleHighlights(feed, acknowledged, user) {
+  const key = user ? "nam:pokeidle:first-viewed:" + (user.id ?? user.username ?? "signed-in") : null;
+  const [state, setState] = useState(() => ({key, viewed:key ? readFirstViewed(key) : new Map()}));
+  const memory = useRef(state);
+  const [now, setNow] = useState(Date.now);
+  const viewed = state.key === key ? state.viewed : new Map();
+  useEffect(() => {
+    if (!key) return;
+    const update = () => {
+      const saved = readFirstViewed(key);
+      const prior = memory.current.key === key ? memory.current.viewed : new Map();
+      // Preserve the earliest view across open tabs and failed storage writes.
+      const merged = new Map(prior);
+      for (const [id, stamp] of saved) {
+        if (!merged.has(id) || stamp < merged.get(id)) merged.set(id, stamp);
+      }
+      const stamp = Date.now();
+      const visible = document.visibilityState === "visible" && document.hasFocus();
+      const next = startPokeIdleHighlights(feed, merged, acknowledged, visible, stamp);
+      if (next !== merged) {
+        try { localStorage.setItem(key, JSON.stringify([...next])); } catch {}
+      }
+      memory.current = {key, viewed:next};
+      setState(memory.current);
+      setNow(stamp);
+    };
+    update();
+    const storage = event => { if (event.key === key || event.key === null) update(); };
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("storage", storage);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("storage", storage);
+    };
+  }, [key, feed, acknowledged]);
+  const highlights = useMemo(() => activePokeIdleDrops(feed, viewed, now), [feed, viewed, now]);
+  useEffect(() => {
+    if (!highlights.length) return;
+    const nextExpiry = Math.min(...highlights.map(drop => viewed.get(drop.key) + HIGHLIGHT_MS));
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextExpiry - Date.now()) + 25);
+    return () => clearTimeout(timer);
+  }, [highlights, viewed]);
+  return highlights;
 }
 
 function AccountCard({account, highlights}) {
@@ -38,7 +101,7 @@ function AccountCard({account, highlights}) {
         const gold = highlights.some(drop => drop.username.toLowerCase() === account.username.toLowerCase() && drop.itemId === item.itemId);
         return <div key={item.itemId} className={"flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-md border px-2 py-1.5 text-xs " + (gold ? "border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]" : "border-transparent bg-white/[0.035] text-[#e8ebef]")}>
           <span className="min-w-0 break-words">{item.name} <span className={gold?"text-[#fbd978]":"text-[#9ca3af]"}>×{number(item.quantity)}</span></span>
-          {gold && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#fbd978]" title="Rare drop detected within the past hour">New</span>}
+          {gold && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#fbd978]" title="Rare drop highlighted for one hour after first viewing">New</span>}
         </div>;
       })}
     </div>
@@ -47,11 +110,10 @@ function AccountCard({account, highlights}) {
 
 export default function PokeIdlePage() {
   const {snapshot, error, loading, accounts, feed, unread, unreadQuantity, acknowledged, acknowledge} = usePokeIdleSnapshot();
-  const [now,setNow] = useState(Date.now);
+  const {user} = useAuth();
   const known = useRef(null);
   useEffect(()=>{
     if (!snapshot) return;
-    setNow(Date.now());
     const activeFeed=feed.filter(e=>!e.historical);
     const ids=new Set(activeFeed.map(e=>e.key));
     if(known.current!==null){
@@ -62,14 +124,8 @@ export default function PokeIdlePage() {
     known.current=ids;
   },[snapshot,feed]);
   const groups=useMemo(()=>groupPokeIdleAccounts(accounts),[accounts]);
-  const highlights=useMemo(()=>activePokeIdleDrops(feed,now),[feed,now]);
+  const highlights=usePokeIdleHighlights(feed,acknowledged,user);
   const highlightedKeys=useMemo(()=>new Set(highlights.map(drop=>drop.key)),[highlights]);
-  useEffect(()=>{
-    if(!highlights.length)return;
-    const nextExpiry=Math.min(...highlights.map(drop=>Date.parse(drop.at)+HIGHLIGHT_MS));
-    const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,nextExpiry-Date.now())+25);
-    return ()=>clearTimeout(timer);
-  },[highlights]);
   const markRead=()=>acknowledge(unread);
   return <div className="mx-auto max-w-[1600px] space-y-5 text-[#e8ebef]">
     <header className="flex flex-wrap items-center justify-between gap-3">
