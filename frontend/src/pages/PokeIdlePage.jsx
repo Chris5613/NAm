@@ -17,11 +17,10 @@ const RARE_ITEMS = [
   {id:"i70013", name:"Bicycle Fragment"},
   {id:"i70018", name:"Sacrifice Bone"},
 ];
-// Display-only market history estimate, not a booked earnings quote.
-// 920 completed gem-sale rows (1,230 units / 39,605 gems), Dec 26, 2026.
-// Exact regular Shiny Stone Fragment; excludes Mega Shiny Stone Fragment.
+// User-reported market average for the regular Shiny Stone Fragment.
+// Display-only fallback; synced quotes retain priority.
 const RARE_MARKET_FALLBACKS = {
-  i70012: {gems:32.2, at:"2026-12-26T23:02:15Z", source:"Lotuzx RMT history, Dec 26, 2026 · 920 sales (1,230 units)"},
+  i70012: {gems:36, at:"2026-12-30", source:"Market average reported Dec 30, 2026"},
 };
 const gemAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const usd = gems => gems == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"}).format(gems * GEM_CASHOUT_USD);
@@ -78,7 +77,6 @@ function AccountValues({values, loading}) {
   const unscanned = values.filter(account => account.unscanned).length;
   return <section className={panel+" flex min-h-[112px] min-w-0 flex-col overflow-hidden p-3.5 xl:col-start-2 xl:row-start-2"} aria-label="Account values">
     <h2 className="shrink-0 text-base font-semibold text-white">Account values</h2>
-    <p className="shrink-0 text-[11px] text-[#9ca3af]">Estimated rare-item inventory · USD</p>
     <div className="mt-1 min-h-0 divide-y divide-[#292c32] overflow-y-auto text-[13px] leading-5">
       {loading ? <p className="py-1 text-[#9ca3af]">Loading accounts…</p> : !values.length ? <p className="py-1 text-[#9ca3af]">No accounts synced</p> : sortPokeIdleValues(values).map(account => <div key={account.username.toLowerCase()} className="flex items-center justify-between gap-2 py-0.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
@@ -96,16 +94,14 @@ function AccountValues({values, loading}) {
 function RareItemValues({quotes}) {
   return <section className={panel+" min-w-0 p-3.5 xl:col-start-2 xl:row-start-3"} aria-label="Rare item values">
     <h2 className="text-base font-semibold text-white">Rare item values</h2>
-    <p className="text-[10px] text-[#9ca3af]">Last known market averages · per item</p>
     <table className="mt-1 w-full table-fixed text-[13px] leading-5">
-      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium">USD est.</th></tr></thead>
+      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.source || (quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price")}>
         <th scope="row" className="break-words py-1 pr-1 text-left font-normal">{quote.name}</th>
-        <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":(quote.source?"~":"")+number(quote.gems)}</td>
+        <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
       </tr>)}</tbody>
     </table>
-    <p className="mt-1 border-t border-[#292c32] pt-1 text-[10px] text-[#9ca3af]">Est. cash-out · $0.009/Gem. ~ = historical estimate.</p>
   </section>;
 }
 
@@ -232,7 +228,7 @@ export default function PokeIdlePage() {
   const markRead=()=>acknowledge(unread);
   return <div className="mx-auto max-w-[1600px] space-y-3 text-[#e8ebef]">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold tracking-tight text-white">PokeIdle</h1><p className="mt-1 text-xs text-[#9ca3af]">Accounts and rare drops · Auto-refreshes every 5 seconds</p></div>
+      <div><h1 className="text-2xl font-semibold tracking-tight text-white">PokeIdle</h1></div>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
     <div className="grid items-stretch gap-3 xl:grid-cols-[minmax(0,1fr)_368px]">
