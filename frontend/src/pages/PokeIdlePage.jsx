@@ -117,7 +117,7 @@ function AccountValues({values, loading}) {
   const unscanned = values.filter(account => account.unscanned).length;
   return <section className={panel+" flex min-h-[112px] min-w-0 flex-col overflow-hidden p-4 xl:col-start-2 xl:row-start-2"} aria-label="Account values">
     <h2 className="shrink-0 text-lg font-semibold text-white">Account values</h2>
-    <div className="mt-1 min-h-0 divide-y divide-[#292c32] overflow-y-auto text-[14px] leading-5">
+    <div className="mt-1 min-h-0 flex-1 overflow-y-auto text-[14px] leading-5">
       {loading ? <p className="py-1 text-[#9ca3af]">Loading accounts…</p> : !values.length ? <p className="py-1 text-[#9ca3af]">No accounts synced</p> : sortPokeIdleValues(grouped).map(account => <div key={account.username.toLowerCase()} className="flex items-center justify-between gap-2 py-0.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
           <span className="break-words">{account.username}</span>
@@ -127,8 +127,8 @@ function AccountValues({values, loading}) {
         <span className={"shrink-0 font-semibold tabular-nums "+(account.gems===null?"text-[#9ca3af]":"text-emerald-400")}>{usd(account.gems)}</span>
       </div>)}
     </div>
-    <div className="mt-1 flex shrink-0 justify-between gap-2 border-t border-[#292c32] pt-1.5 text-[14px] font-semibold"><span>Total known value</span><span className="tabular-nums text-emerald-400">{usd(total)}</span></div>
     {(unpriced>0||unscanned>0) && <p className="mt-1 shrink-0 text-[11px] text-[#9ca3af]">Unpriced items and unscanned accounts excluded.</p>}
+    <div className="mt-auto flex shrink-0 justify-between gap-2 pt-2 text-[14px] font-semibold"><span>Total known value</span><span className="tabular-nums text-emerald-400">{usd(total)}</span></div>
   </section>;
 }
 
