@@ -17,6 +17,12 @@ const RARE_ITEMS = [
   {id:"i70013", name:"Bicycle Fragment"},
   {id:"i70018", name:"Sacrifice Bone"},
 ];
+// Display-only market history estimate, not a booked earnings quote.
+// 920 completed gem-sale rows (1,230 units / 39,605 gems), Dec 26, 2026.
+// Exact regular Shiny Stone Fragment; excludes Mega Shiny Stone Fragment.
+const RARE_MARKET_FALLBACKS = {
+  i70012: {gems:32.2, at:"2026-12-26T23:02:15Z", source:"Lotuzx RMT history, Dec 26, 2026 · 920 sales (1,230 units)"},
+};
 const gemAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const usd = gems => gems == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"}).format(gems * GEM_CASHOUT_USD);
 
@@ -35,7 +41,9 @@ export function rareItemValues(snapshot, accounts) {
       if (gems !== null && at && Number.isFinite(Date.parse(at)) &&
           (!fallback || Date.parse(at) > Date.parse(fallback.at))) fallback = {gems, at};
     }
-    return {...item, gems:fallback?.gems ?? null, at:fallback?.at ?? null};
+    if (fallback) return {...item, ...fallback};
+    const market = RARE_MARKET_FALLBACKS[item.id];
+    return market ? {...item, ...market} : {...item, gems:null, at:null};
   });
 }
 
@@ -91,13 +99,13 @@ function RareItemValues({quotes}) {
     <p className="text-[10px] text-[#9ca3af]">Last known market averages · per item</p>
     <table className="mt-1 w-full table-fixed text-[13px] leading-5">
       <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium">USD est.</th></tr></thead>
-      <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price"}>
+      <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.source || (quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price")}>
         <th scope="row" className="break-words py-1 pr-1 text-left font-normal">{quote.name}</th>
-        <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
+        <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":(quote.source?"~":"")+number(quote.gems)}</td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
       </tr>)}</tbody>
     </table>
-    <p className="mt-1 border-t border-[#292c32] pt-1 text-[10px] text-[#9ca3af]">Est. cash-out · $0.009/Gem. Prices may be stale.</p>
+    <p className="mt-1 border-t border-[#292c32] pt-1 text-[10px] text-[#9ca3af]">Est. cash-out · $0.009/Gem. ~ = historical estimate.</p>
   </section>;
 }
 
