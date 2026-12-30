@@ -19,6 +19,7 @@ import PokeIdlePage from "@/pages/PokeIdlePage";
 import SideHustleDashboard from "@/pages/SideHustleDashboard";
 import FinancialsPage from "@/pages/FinancialsPage";
 import { Toaster } from "@/components/ui/sonner";
+import { installUnetworkExtensionListener } from "@/hooks/useUnetworkExtension";
 import { installKryptexExtensionListener } from "@/lib/kryptexExtensionSync";
 import { installHoneygainExtensionListener } from "@/lib/honeygainExtensionSync";
 import { installAcurastExtensionListener } from "@/lib/acurastExtensionSync";
@@ -56,6 +57,7 @@ function App() {
 
     kryptexExtensionListenerStarted = true;
     installKryptexExtensionListener();
+    installUnetworkExtensionListener();
     installHoneygainExtensionListener();
     installAcurastExtensionListener();
   }, []);
