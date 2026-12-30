@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { settingsApi } from "@/lib/apiClient";
+import { refreshSetting } from "@/lib/serverStore";
 import {
   getCurrentMonthKey,
   getTodayKey,
@@ -68,6 +70,7 @@ export function updateUnetworkTracker(
   const incomingTime = Date.parse(payload?.synced_at || payload?.syncedAt || "");
   const previousTime = Date.parse(current?.lastSyncedAt || "");
   if (Number.isFinite(incomingTime) && Number.isFinite(previousTime) && incomingTime <= previousTime) return current;
+  if (payload?.pending_known !== true && payload?.pending_balance_usd == null && payload?.pending_balance_micros == null && Number(current?.pendingBalance) > 0) throw new Error("Open UNetwork rewards/history so pending balance can be verified.");
   const rows = Array.isArray(payload?.rows) ? payload.rows : [];
   const nextDaily = { ...(current?.daily || {}) };
   const incomingRowsLifetimeUsd = rows.reduce(
@@ -126,7 +129,7 @@ export function updateUnetworkTracker(
         syncedAt: payloadSyncedAt(payload, fallbackIso),
       };
     });
-  } else {
+  } else if (!payload?.history_only) {
     const previousBalance = Number(current?.lastBalance) || 0;
     const initialized = Boolean(current?.initialized);
     const balanceHighWater = initialized
@@ -169,7 +172,7 @@ export function updateUnetworkTracker(
 
   const previousBalance = Number(current?.lastBalance) || 0;
   const withdrawal =
-    current?.initialized && currentBalance < previousBalance
+    current?.initialized && currentBalance < previousBalance - (payload?.balance_precision === "display" ? 0.02 : 0)
       ? previousBalance - currentBalance
       : 0;
 
@@ -198,6 +201,56 @@ export function updateUnetworkTracker(
   };
 }
 
+const UNETWORK_KEY = "project_income_unetwork_tracker_v1";
+let installed = false;
+let delivery = Promise.resolve();
+let acceptedCapture = null;
+export function installUnetworkExtensionListener() {
+  if (installed) return;
+  installed = true;
+  const request = () => window.postMessage({source:"unetwork-app",type:"REQUEST_LATEST"},window.location.origin);
+  window.addEventListener("message", event => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (data?.source !== "unetwork-ext") return;
+    if (data.type === "READY") { request(); return; }
+    const payload = data.type === "UNETWORK_STATUS" ? data.payload?.lastPayload :
+      ["UNETWORK_PUSH","UNETWORK_SYNC_RESULT"].includes(data.type) ? data.payload : null;
+    if (!payload?.synced_at || !Number.isFinite(Date.parse(payload.synced_at))) return;
+    delivery = delivery.catch(()=>{}).then(async () => {
+      const ack = (accepted, error = null) => window.postMessage({source:"unetwork-app",type:"UNETWORK_UPLOAD_RESULT",accepted,captured_at:payload.synced_at,error},window.location.origin);
+      if (acceptedCapture === payload.synced_at) { ack(true); return; }
+      try {
+        let saved;
+        for (let attempt=0; attempt<3; attempt++) {
+          const prior = await settingsApi.get(UNETWORK_KEY);
+          const current = prior || {};
+          const balance = getUnetworkBalance(payload).currentBalance;
+          if (!Number.isFinite(balance) || balance < 0) throw new Error("Invalid UNetwork balance");
+          const next = updateUnetworkTracker(current,{...payload, history_only:true});
+          try {
+            saved = next === current ? current : await settingsApi.patch(UNETWORK_KEY,prior,next);
+            break;
+          } catch (error) { if (error.status !== 409 || attempt === 2) throw error; }
+        }
+        if (!saved?.lastSyncedAt || Date.parse(saved.lastSyncedAt) < Date.parse(payload.synced_at)) throw new Error("NAm did not save this reading.");
+        acceptedCapture = payload.synced_at;
+        ack(true);
+        window.dispatchEvent(new CustomEvent("unetwork-tracker-saved",{detail:saved}));
+        await refreshSetting(UNETWORK_KEY).catch(()=>{});
+      } catch(error) {
+        const detail = error?.message || "UNetwork save failed";
+        ack(false, detail);
+        window.dispatchEvent(new CustomEvent("unetwork-tracker-error",{detail}));
+      }
+    });
+  });
+  window.addEventListener("focus", request);
+  window.addEventListener("online", request);
+  window.setInterval(request,30000);
+  request();
+}
+
 export function useUnetworkExtension() {
   const [unetworkTracker, setUnetworkTracker] = useState(loadUnetworkTracker);
   const [unetworkConnected, setUnetworkConnected] = useState(false);
@@ -215,13 +268,13 @@ export function useUnetworkExtension() {
     }
 
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
-    setUnetworkTracker(current => updateUnetworkTracker(current, payload));
+    // The global bridge writes a fresh, guarded server snapshot. Wait for its acknowledgement.
     setUnetworkConnected(true);
     setUnetworkSyncing(false);
     setUnetworkMessage(
       rows.length
-        ? `Synced ${rows.length} Unetwork earning day${rows.length === 1 ? "" : "s"}.`
-        : "Unetwork balance synced."
+        ? `Captured ${rows.length} Unetwork earning day${rows.length === 1 ? "" : "s"}; checking NAm delivery.`
+        : "UNetwork balance captured; checking NAm delivery."
     );
   }, []);
 
@@ -245,6 +298,14 @@ export function useUnetworkExtension() {
     );
   }, []);
 
+  useEffect(() => {
+    const onSaved = event => { setUnetworkTracker(event.detail); setUnetworkMessage("UNetwork saved in NAm."); setUnetworkSyncing(false); };
+    const onError = event => { setUnetworkMessage(event.detail); setUnetworkSyncing(false); };
+    window.addEventListener("unetwork-tracker-saved",onSaved);
+    window.addEventListener("unetwork-tracker-error",onError);
+    refreshSetting(UNETWORK_KEY).then(()=>setUnetworkTracker(loadUnetworkTracker())).catch(()=>{});
+    return () => { window.removeEventListener("unetwork-tracker-saved",onSaved); window.removeEventListener("unetwork-tracker-error",onError); };
+  }, []);
   useEffect(() => {
     const handleMessage = event => {
       if (
