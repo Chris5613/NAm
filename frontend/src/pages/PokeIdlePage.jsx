@@ -9,6 +9,90 @@ const number = value => Number(value || 0).toLocaleString("en-US");
 const time = stamp => stamp && Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toLocaleString() : "Not synced";
 const panel = "rounded-xl border border-[#292c32] bg-[#111419]";
 
+const GEM_CASHOUT_USD = 0.009;
+const RARE_ITEMS = [
+  {id:"i70000", name:"Boss Token"},
+  {id:"i70011", name:"Key Fragment"},
+  {id:"i70012", name:"Shiny Stone Fragment"},
+  {id:"i70013", name:"Bicycle Fragment"},
+  {id:"i70018", name:"Sacrifice Bone"},
+];
+const gemAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+const usd = gems => gems == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"}).format(gems * GEM_CASHOUT_USD);
+
+// The server shares the newest recorded quote across all accounts. Fall back
+// to the latest dated inventory quote only for snapshots without that cache.
+export function rareItemValues(snapshot, accounts) {
+  return RARE_ITEMS.map(item => {
+    const quote = snapshot?.rareItemQuotes?.[item.id];
+    const price = gemAmount(quote?.gems);
+    if (price !== null) return {...item, gems:price, at:quote.at || null};
+    let fallback = null;
+    for (const account of accounts) {
+      const row = account.rareItems?.find(i => i.itemId === item.id);
+      const gems = gemAmount(row?.averageGemPrice);
+      const at = account.rareItemsSeenAt;
+      if (gems !== null && at && Number.isFinite(Date.parse(at)) &&
+          (!fallback || Date.parse(at) > Date.parse(fallback.at))) fallback = {gems, at};
+    }
+    return {...item, gems:fallback?.gems ?? null, at:fallback?.at ?? null};
+  });
+}
+
+export function accountRareValues(accounts, quotes) {
+  const prices = new Map(quotes.map(quote => [quote.id, quote.gems]));
+  return accounts.map(account => {
+    if (!account.rareItemsSeenAt || !Array.isArray(account.rareItems))
+      return {username:account.username, gems:null, unpriced:0, unscanned:true};
+    let gems = 0, known = 0, unpriced = 0;
+    for (const item of account.rareItems) {
+      if (!prices.has(item.itemId) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
+      const price = prices.get(item.itemId);
+      if (price == null) unpriced += item.quantity;
+      else { gems += item.quantity * price; known += item.quantity; }
+    }
+    return {username:account.username, gems:known || !unpriced ? gems : null, unpriced, unscanned:false};
+  });
+}
+
+function AccountValues({values, loading}) {
+  const known = values.filter(account => account.gems !== null);
+  const total = known.length ? known.reduce((sum, account) => sum + account.gems, 0) : null;
+  const unpriced = values.reduce((sum, account) => sum + account.unpriced, 0);
+  const unscanned = values.filter(account => account.unscanned).length;
+  return <section className={panel+" p-4"} aria-label="Account values">
+    <h2 className="font-semibold text-white">Account values</h2>
+    <p className="mt-1 text-xs text-[#9ca3af]">Estimated rare-item inventory · USD</p>
+    <div className="mt-3 divide-y divide-[#292c32] text-xs">
+      {loading ? <p className="py-2 text-[#9ca3af]">Loading accounts…</p> : !values.length ? <p className="py-2 text-[#9ca3af]">No accounts synced</p> : values.map(account => <div key={account.username.toLowerCase()} className="flex items-start justify-between gap-2 py-1.5">
+        <div className="min-w-0">
+          <span className="break-words">{account.username}</span>
+          {account.unscanned ? <span className="block text-[10px] text-[#9ca3af]">Backpack not scanned</span> : account.unpriced > 0 && <span className="block text-[10px] text-[#9ca3af]">{number(account.unpriced)} unpriced</span>}
+        </div>
+        <span className={"shrink-0 font-semibold tabular-nums "+(account.gems===null?"text-[#9ca3af]":"text-emerald-400")}>{usd(account.gems)}</span>
+      </div>)}
+      <div className="flex justify-between gap-2 pt-3 font-semibold"><span>Total known value</span><span className="tabular-nums text-emerald-400">{usd(total)}</span></div>
+    </div>
+    {(unpriced>0||unscanned>0) && <p className="mt-2 text-[10px] text-[#9ca3af]">Unpriced items and unscanned accounts excluded.</p>}
+  </section>;
+}
+
+function RareItemValues({quotes}) {
+  return <section className={panel+" p-4"} aria-label="Rare item values">
+    <h2 className="font-semibold text-white">Rare item values</h2>
+    <p className="mt-1 text-xs text-[#9ca3af]">Last known market averages · per item</p>
+    <table className="mt-3 w-full table-fixed text-xs">
+      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-2 text-left font-medium">Item</th><th scope="col" className="w-14 pb-2 text-right font-medium">Gems</th><th scope="col" className="w-16 pb-2 text-right font-medium">USD est.</th></tr></thead>
+      <tbody className="divide-y divide-[#292c32]">{quotes.map(quote=><tr key={quote.id} title={quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price"}>
+        <th scope="row" className="break-words py-2 pr-1 text-left font-normal">{quote.name}</th>
+        <td className="py-2 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
+        <td className="py-2 text-right tabular-nums">{usd(quote.gems)}</td>
+      </tr>)}</tbody>
+    </table>
+    <p className="mt-2 border-t border-[#292c32] pt-2 text-[10px] text-[#9ca3af]">Est. cash-out · $0.009 per Gem. Prices may be stale.</p>
+  </section>;
+}
+
 export function groupPokeIdleAccounts(accounts) {
   const grouped = new Map();
   for (const account of accounts) {
@@ -17,7 +101,8 @@ export function groupPokeIdleAccounts(accounts) {
     if (!grouped.has(key)) grouped.set(key, {key, name:name || "Unassigned PC",accounts:[]});
     grouped.get(key).accounts.push(account);
   }
-  return [...grouped.values()].sort((a,b) => a.key === "unassigned" ? 1 : b.key === "unassigned" ? -1 : a.name.localeCompare(b.name));
+  const rank = group => ({"pc:main pc":0,"pc:garage":1,"pc:ny pc":2,unassigned:4}[group.key] ?? 3);
+  return [...grouped.values()].sort((a,b) => rank(a)-rank(b) || a.name.localeCompare(b.name));
 }
 
 // Start each highlight when the drop is first presented on the foreground page.
@@ -124,6 +209,8 @@ export default function PokeIdlePage() {
     known.current=ids;
   },[snapshot,feed]);
   const groups=useMemo(()=>groupPokeIdleAccounts(accounts),[accounts]);
+  const quotes=useMemo(()=>rareItemValues(snapshot,accounts),[snapshot,accounts]);
+  const accountValues=useMemo(()=>accountRareValues(groups.flatMap(group=>group.accounts),quotes),[groups,quotes]);
   const highlights=usePokeIdleHighlights(feed,acknowledged,user);
   const highlightedKeys=useMemo(()=>new Set(highlights.map(drop=>drop.key)),[highlights]);
   const markRead=()=>acknowledge(unread);
@@ -140,15 +227,19 @@ export default function PokeIdlePage() {
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{group.accounts.map(account=><AccountCard key={account.username.toLowerCase()} account={account} highlights={highlights}/>)}</div>
         </section>)}
       </section>
-      <aside className={panel+" self-start p-4"}>
+      <aside className="min-w-0 self-start space-y-4">
+        <section className={panel+" p-4"} aria-label="Drop notifications">
         <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold text-white"><Bell size={17}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unreadQuantity}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Dismiss all</button>}</div>
-        <div className="mt-3 max-h-[680px] space-y-2 overflow-y-auto" role="log" aria-label="Drop notifications">
+        <div className="mt-3 max-h-[280px] space-y-2 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-lg border p-3 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
             <div className="flex items-start justify-between gap-2"><div className="text-sm font-medium">{event.name} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
             <div className="mt-1 text-xs text-[#a5abb6]">{event.username}</div>
             <div className="mt-1 text-xs text-[#a5abb6]">{event.at?time(event.at):event.date}</div>
           </div>)}
         </div>
+        </section>
+        <AccountValues values={accountValues} loading={loading}/>
+        <RareItemValues quotes={quotes}/>
       </aside>
     </div>
   </div>;
