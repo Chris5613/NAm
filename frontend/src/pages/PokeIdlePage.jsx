@@ -215,7 +215,7 @@ export default function PokeIdlePage() {
     const ids=new Set(activeFeed.map(e=>e.key));
     if(known.current!==null){
       const newDrops=activeFeed.filter(e=>!known.current.has(e.key));
-      for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.username+" · "+(drop.at?time(drop.at):drop.date||"")});
+      for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.at?time(drop.at):drop.date||""});
       if(newDrops.length>5) toast.success((newDrops.length-5)+" more rare item alerts");
     }
     known.current=ids;
@@ -245,7 +245,7 @@ export default function PokeIdlePage() {
         <div className="mt-2 min-h-0 max-h-[156px] space-y-1 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-md border px-2 py-1.5 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
             <div className="flex items-start justify-between gap-2"><div className="text-[13px] font-medium">{event.name} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
-            <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-4 text-[#a5abb6]"><span>{event.username}</span><span>{event.at?time(event.at):event.date}</span></div>
+            <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-4 text-[#a5abb6]"><span>{event.at?time(event.at):event.date}</span></div>
           </div>)}
         </div>
         </section>
