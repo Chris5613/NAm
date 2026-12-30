@@ -64,6 +64,10 @@ export function updateUnetworkTracker(
     return current;
   }
 
+  // Repeated pushes/retries must not overwrite a newer balance or record false withdrawals.
+  const incomingTime = Date.parse(payload?.synced_at || payload?.syncedAt || "");
+  const previousTime = Date.parse(current?.lastSyncedAt || "");
+  if (Number.isFinite(incomingTime) && Number.isFinite(previousTime) && incomingTime <= previousTime) return current;
   const rows = Array.isArray(payload?.rows) ? payload.rows : [];
   const nextDaily = { ...(current?.daily || {}) };
   const incomingRowsLifetimeUsd = rows.reduce(
@@ -297,12 +301,14 @@ export function useUnetworkExtension() {
     const secondRequest = window.setTimeout(requestUnetworkLatest, 1500);
     const handleFocus = () => requestUnetworkLatest();
     window.addEventListener("focus", handleFocus);
+    const retry = window.setInterval(requestUnetworkLatest, 30000);
 
     return () => {
       window.removeEventListener("message", handleMessage);
       window.removeEventListener("focus", handleFocus);
       window.clearTimeout(firstRequest);
       window.clearTimeout(secondRequest);
+      window.clearInterval(retry);
     };
   }, [importUnetworkPayload, requestUnetworkLatest]);
 
