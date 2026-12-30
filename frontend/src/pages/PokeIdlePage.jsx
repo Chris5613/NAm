@@ -68,10 +68,10 @@ function AccountValues({values, loading}) {
   const total = known.length ? known.reduce((sum, account) => sum + account.gems, 0) : null;
   const unpriced = values.reduce((sum, account) => sum + account.unpriced, 0);
   const unscanned = values.filter(account => account.unscanned).length;
-  return <section className={panel+" flex min-h-[112px] flex-col overflow-hidden p-3"} aria-label="Account values">
-    <h2 className="shrink-0 text-sm font-semibold text-white">Account values</h2>
-    <p className="shrink-0 text-[10px] text-[#9ca3af]">Estimated rare-item inventory · USD</p>
-    <div className="mt-1 min-h-0 divide-y divide-[#292c32] overflow-y-auto text-xs leading-4">
+  return <section className={panel+" flex min-h-[112px] min-w-0 flex-col overflow-hidden p-3.5 xl:col-start-2 xl:row-start-2"} aria-label="Account values">
+    <h2 className="shrink-0 text-base font-semibold text-white">Account values</h2>
+    <p className="shrink-0 text-[11px] text-[#9ca3af]">Estimated rare-item inventory · USD</p>
+    <div className="mt-1 min-h-0 divide-y divide-[#292c32] overflow-y-auto text-[13px] leading-5">
       {loading ? <p className="py-1 text-[#9ca3af]">Loading accounts…</p> : !values.length ? <p className="py-1 text-[#9ca3af]">No accounts synced</p> : sortPokeIdleValues(values).map(account => <div key={account.username.toLowerCase()} className="flex items-center justify-between gap-2 py-0.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
           <span className="break-words">{account.username}</span>
@@ -80,17 +80,17 @@ function AccountValues({values, loading}) {
         <span className={"shrink-0 font-semibold tabular-nums "+(account.gems===null?"text-[#9ca3af]":"text-emerald-400")}>{usd(account.gems)}</span>
       </div>)}
     </div>
-    <div className="mt-1 flex shrink-0 justify-between gap-2 border-t border-[#292c32] pt-1.5 text-xs font-semibold"><span>Total known value</span><span className="tabular-nums text-emerald-400">{usd(total)}</span></div>
+    <div className="mt-1 flex shrink-0 justify-between gap-2 border-t border-[#292c32] pt-1.5 text-[13px] font-semibold"><span>Total known value</span><span className="tabular-nums text-emerald-400">{usd(total)}</span></div>
     {(unpriced>0||unscanned>0) && <p className="mt-1 shrink-0 text-[10px] text-[#9ca3af]">Unpriced items and unscanned accounts excluded.</p>}
   </section>;
 }
 
 function RareItemValues({quotes}) {
-  return <section className={panel+" shrink-0 p-3"} aria-label="Rare item values">
-    <h2 className="text-sm font-semibold text-white">Rare item values</h2>
+  return <section className={panel+" min-w-0 p-3.5 xl:col-start-2 xl:row-start-3"} aria-label="Rare item values">
+    <h2 className="text-base font-semibold text-white">Rare item values</h2>
     <p className="text-[10px] text-[#9ca3af]">Last known market averages · per item</p>
-    <table className="mt-1 w-full table-fixed text-xs leading-4">
-      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-12 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-16 pb-1 text-right font-medium">USD est.</th></tr></thead>
+    <table className="mt-1 w-full table-fixed text-[13px] leading-5">
+      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium">USD est.</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price"}>
         <th scope="row" className="break-words py-1 pr-1 text-left font-normal">{quote.name}</th>
         <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
@@ -227,21 +227,21 @@ export default function PokeIdlePage() {
       <div><h1 className="text-2xl font-semibold tracking-tight text-white">PokeIdle</h1><p className="mt-1 text-xs text-[#9ca3af]">Accounts and rare drops · Auto-refreshes every 5 seconds</p></div>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
-      <section className="space-y-4">
-        {loading ? <p className="text-sm text-[#9ca3af]">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af]"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map(group=><section key={group.key} className={panel+" p-3 sm:p-4"}>
+    <div className="grid items-stretch gap-3 xl:grid-cols-[minmax(0,1fr)_368px]">
+      <section className="space-y-3 xl:contents xl:space-y-0">
+        {loading ? <p className="text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map((group,index)=><section key={group.key} style={{"--pc-row":String(index+1)}} className={panel+" min-w-0 p-3 sm:p-4 xl:col-start-1 xl:[grid-row:var(--pc-row)]"}>
           <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Monitor size={19} className="text-[#80a8f9]"/><h2 className="text-base font-semibold text-white">{group.name}</h2><span className="rounded-full bg-white/[.06] px-2 py-1 text-xs text-[#9ca3af]">{group.accounts.length} accounts</span></div></header>
           {group.key==="unassigned" && <p className="mb-3 text-xs text-amber-300">Set a PC group name in the extension and sync to assign these accounts.</p>}
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{group.accounts.map(account=><AccountCard key={account.username.toLowerCase()} account={account} highlights={highlights}/>)}</div>
         </section>)}
       </section>
-      <aside className="min-w-0 self-start flex flex-col gap-2 xl:max-h-[calc(100dvh-6.5rem)]">
-        <section className={panel+" flex min-h-[92px] flex-col overflow-hidden p-3"} aria-label="Drop notifications">
-        <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-sm font-semibold text-white"><Bell size={15}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unreadQuantity}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Dismiss all</button>}</div>
-        <div className="mt-2 min-h-0 max-h-[148px] space-y-1 overflow-y-auto" role="log" aria-label="Drop notifications">
+      <aside className="min-w-0 flex flex-col gap-3 xl:contents">
+        <section className={panel+" flex min-h-[92px] min-w-0 flex-col overflow-hidden p-3.5 xl:col-start-2 xl:row-start-1"} aria-label="Drop notifications">
+        <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-base font-semibold text-white"><Bell size={17}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unreadQuantity}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Dismiss all</button>}</div>
+        <div className="mt-2 min-h-0 max-h-[156px] space-y-1 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-md border px-2 py-1.5 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
-            <div className="flex items-start justify-between gap-2"><div className="text-xs font-medium">{event.name} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
-            <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[10px] leading-4 text-[#a5abb6]"><span>{event.username}</span><span>{event.at?time(event.at):event.date}</span></div>
+            <div className="flex items-start justify-between gap-2"><div className="text-[13px] font-medium">{event.name} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
+            <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] leading-4 text-[#a5abb6]"><span>{event.username}</span><span>{event.at?time(event.at):event.date}</span></div>
           </div>)}
         </div>
         </section>
