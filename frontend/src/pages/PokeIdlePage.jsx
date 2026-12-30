@@ -22,13 +22,21 @@ const RARE_ITEMS = [
 const RARE_MARKET_FALLBACKS = {
   i70012: {gems:36, at:"2026-12-30", source:"Market average reported Dec 30, 2026"},
 };
+const BOSS_ITEMS = [
+  {id:"boss:mega", name:"Mega Stone Fragment", gems:92},
+  {id:"boss:mega-shiny", name:"Mega Shiny Stone Fragment", gems:607},
+  {id:"boss:z-move", name:"Z-Move Fragment", gems:323},
+  {id:"boss:aoe", name:"AoE TM Disk Piece", gems:415},
+];
+const bossNames = new Set(BOSS_ITEMS.map(item=>item.name));
+const itemLabel = name => bossNames.has(name) ? name + " (Boss Drop)" : name;
 const gemAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const usd = gems => gems == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"}).format(gems * GEM_CASHOUT_USD);
 
 // The server shares the newest recorded quote across all accounts. Fall back
 // to the latest dated inventory quote only for snapshots without that cache.
 export function rareItemValues(snapshot, accounts) {
-  return RARE_ITEMS.map(item => {
+  const regular = RARE_ITEMS.map(item => {
     const quote = snapshot?.rareItemQuotes?.[item.id];
     const price = gemAmount(quote?.gems);
     if (price !== null) return {...item, gems:price, at:quote.at || null};
@@ -44,17 +52,30 @@ export function rareItemValues(snapshot, accounts) {
     const market = RARE_MARKET_FALLBACKS[item.id];
     return market ? {...item, ...market} : {...item, gems:null, at:null};
   });
+  const boss = BOSS_ITEMS.map(item => {
+    // Resolve real game IDs from named inventory rows; a catalog-only row
+    // still displays the verified market average before anyone holds it.
+    const holdings=accounts.flatMap(account=>(account.rareItems||[]).filter(row=>row.name===item.name).map(row=>({row,at:account.rareItemsSeenAt})));
+    const latest=holdings.filter(h=>gemAmount(h.row.averageGemPrice)!==null).sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")))[0];
+    const actualId=latest?.row.itemId||holdings[0]?.row.itemId;
+    const quote=actualId?snapshot?.rareItemQuotes?.[actualId]:null;
+    const price=gemAmount(quote?.gems)??gemAmount(latest?.row.averageGemPrice)??item.gems;
+    return {...item,id:actualId||item.id,gems:price,at:quote?.at||latest?.at||"2026-12-30",
+      source:quote||latest?undefined:"Community market 7-day average, Dec 30, 2026"};
+  });
+  return [...regular,...boss];
 }
 
 export function accountRareValues(accounts, quotes) {
   const prices = new Map(quotes.map(quote => [quote.id, quote.gems]));
+  const bossPrices = new Map(quotes.filter(quote=>bossNames.has(quote.name)).map(quote=>[quote.name,quote.gems]));
   return accounts.map(account => {
     if (!account.rareItemsSeenAt || !Array.isArray(account.rareItems))
       return {username:account.username, gems:null, unpriced:0, unscanned:true};
     let gems = 0, known = 0, unpriced = 0;
     for (const item of account.rareItems) {
-      if (!prices.has(item.itemId) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
-      const price = prices.get(item.itemId);
+      if ((!prices.has(item.itemId) && !bossPrices.has(item.name)) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
+      const price = bossPrices.has(item.name) ? bossPrices.get(item.name) : prices.get(item.itemId);
       if (price == null) unpriced += item.quantity;
       else { gems += item.quantity * price; known += item.quantity; }
     }
@@ -97,7 +118,7 @@ function RareItemValues({quotes}) {
     <table className="mt-1 w-full table-fixed text-[14px] leading-5">
       <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.source || (quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price")}>
-        <th scope="row" className="break-words py-1 pr-1 text-left font-normal">{quote.name}</th>
+        <th scope="row" className="break-words py-1 pr-1 text-left font-normal">{itemLabel(quote.name)}</th>
         <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
       </tr>)}</tbody>
@@ -197,7 +218,7 @@ function AccountCard({account, highlights}) {
       {!account.rareItemsSeenAt ? <p className="text-[13px] text-amber-400">Backpack not scanned</p> : !items.length ? <p className="text-[13px] text-[#9ca3af]">No rare items</p> : items.map(item=>{
         const gold = highlights.some(drop => drop.username.toLowerCase() === account.username.toLowerCase() && drop.itemId === item.itemId);
         return <div key={item.itemId} className={"flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-md border px-2.5 py-2 text-[13px] " + (gold ? "border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]" : "border-transparent bg-white/[0.035] text-[#e8ebef]")}>
-          <span className="min-w-0 break-words">{item.name} <span className={gold?"text-[#fbd978]":"text-[#9ca3af]"}>×{number(item.quantity)}</span></span>
+          <span className="min-w-0 break-words">{itemLabel(item.name)} <span className={gold?"text-[#fbd978]":"text-[#9ca3af]"}>×{number(item.quantity)}</span></span>
           {gold && <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-[#fbd978]" title="Rare drop highlighted for one hour after first viewing">New</span>}
         </div>;
       })}
@@ -215,7 +236,7 @@ export default function PokeIdlePage() {
     const ids=new Set(activeFeed.map(e=>e.key));
     if(known.current!==null){
       const newDrops=activeFeed.filter(e=>!known.current.has(e.key));
-      for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+drop.name+" ×"+drop.quantity,{description:drop.at?time(drop.at):drop.date||""});
+      for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+itemLabel(drop.name)+" ×"+drop.quantity,{description:drop.at?time(drop.at):drop.date||""});
       if(newDrops.length>5) toast.success((newDrops.length-5)+" more rare item alerts");
     }
     known.current=ids;
@@ -244,7 +265,7 @@ export default function PokeIdlePage() {
         <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Bell size={19}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unreadQuantity}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Dismiss all</button>}</div>
         <div className="mt-2 min-h-0 max-h-[168px] space-y-1 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-md border px-2.5 py-2 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
-            <div className="flex items-start justify-between gap-2"><div className="text-[14px] font-medium">{event.name} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
+            <div className="flex items-start justify-between gap-2"><div className="text-[14px] font-medium">{itemLabel(event.name)} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
             <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-xs leading-[18px] text-[#a5abb6]"><span>{event.at?time(event.at):event.date}</span></div>
           </div>)}
         </div>
@@ -255,3 +276,4 @@ export default function PokeIdlePage() {
     </div>
   </div>;
 }
+
