@@ -120,7 +120,7 @@ function RareItemValues({quotes}) {
     <table className="mt-1 w-full table-fixed text-[14px] leading-5">
       <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.source || (quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price")}>
-        <th scope="row" className="break-words py-1 pr-1 text-left font-normal"><ItemLabel name={quote.name}/></th>
+        <th scope="row" className="break-words py-1 pr-1 text-left font-normal xl:whitespace-nowrap"><ItemLabel name={quote.name}/></th>
         <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
       </tr>)}</tbody>
@@ -254,7 +254,7 @@ export default function PokeIdlePage() {
       <div><h1 className="text-[28px] font-semibold tracking-tight text-white">PokeIdle</h1></div>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
-    <div className="grid items-stretch gap-3.5 xl:grid-cols-[minmax(0,1fr)_392px]">
+    <div className="grid items-stretch gap-3.5 xl:grid-cols-[minmax(0,1fr)_448px]">
       <section className="space-y-3.5 xl:contents xl:space-y-0">
         {loading ? <p className="text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map((group,index)=><section key={group.key} style={{"--pc-row":String(index+1)}} className={panel+" min-w-0 p-3.5 sm:p-[18px] xl:col-start-1 xl:[grid-row:var(--pc-row)]"}>
           <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Monitor size={21} className="text-[#80a8f9]"/><h2 className="text-lg font-semibold text-white">{group.name}</h2><span className="rounded-full bg-white/[.06] px-2 py-1 text-[13px] text-[#9ca3af]">{group.accounts.length} accounts</span></div></header>
