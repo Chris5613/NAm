@@ -29,7 +29,9 @@ const BOSS_ITEMS = [
   {id:"boss:aoe", name:"AoE TM Disk Piece", gems:415},
 ];
 const bossNames = new Set(BOSS_ITEMS.map(item=>item.name));
-const itemLabel = name => bossNames.has(name) ? name + " (Boss Drop)" : name;
+function ItemLabel({name}) {
+  return <>{name}{bossNames.has(name) && <> <span className="text-[#fbcfe8]">(Boss Drop)</span></>}</>;
+}
 const gemAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const usd = gems => gems == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"}).format(gems * GEM_CASHOUT_USD);
 
@@ -118,7 +120,7 @@ function RareItemValues({quotes}) {
     <table className="mt-1 w-full table-fixed text-[14px] leading-5">
       <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.source || (quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price")}>
-        <th scope="row" className="break-words py-1 pr-1 text-left font-normal">{itemLabel(quote.name)}</th>
+        <th scope="row" className="break-words py-1 pr-1 text-left font-normal"><ItemLabel name={quote.name}/></th>
         <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
       </tr>)}</tbody>
@@ -218,7 +220,7 @@ function AccountCard({account, highlights}) {
       {!account.rareItemsSeenAt ? <p className="text-[13px] text-amber-400">Backpack not scanned</p> : !items.length ? <p className="text-[13px] text-[#9ca3af]">No rare items</p> : items.map(item=>{
         const gold = highlights.some(drop => drop.username.toLowerCase() === account.username.toLowerCase() && drop.itemId === item.itemId);
         return <div key={item.itemId} className={"flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 rounded-md border px-2.5 py-2 text-[13px] " + (gold ? "border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]" : "border-transparent bg-white/[0.035] text-[#e8ebef]")}>
-          <span className="min-w-0 break-words">{itemLabel(item.name)} <span className={gold?"text-[#fbd978]":"text-[#9ca3af]"}>×{number(item.quantity)}</span></span>
+          <span className="min-w-0 break-words"><ItemLabel name={item.name}/> <span className={gold?"text-[#fbd978]":"text-[#9ca3af]"}>×{number(item.quantity)}</span></span>
           {gold && <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-[#fbd978]" title="Rare drop highlighted for one hour after first viewing">New</span>}
         </div>;
       })}
@@ -236,7 +238,7 @@ export default function PokeIdlePage() {
     const ids=new Set(activeFeed.map(e=>e.key));
     if(known.current!==null){
       const newDrops=activeFeed.filter(e=>!known.current.has(e.key));
-      for(const drop of newDrops.slice(0,5)) toast.success("New rare item: "+itemLabel(drop.name)+" ×"+drop.quantity,{description:drop.at?time(drop.at):drop.date||""});
+      for(const drop of newDrops.slice(0,5)) toast.success(<>New rare item: <ItemLabel name={drop.name}/> ×{drop.quantity}</>,{description:drop.at?time(drop.at):drop.date||""});
       if(newDrops.length>5) toast.success((newDrops.length-5)+" more rare item alerts");
     }
     known.current=ids;
@@ -265,7 +267,7 @@ export default function PokeIdlePage() {
         <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Bell size={19}/>Drop notifications{unread.length>0&&<span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{unreadQuantity}</span>}</h2>{unread.length>0&&<button onClick={markRead} className="text-xs text-[#a5bdff] hover:underline">Dismiss all</button>}</div>
         <div className="mt-2 min-h-0 max-h-[168px] space-y-1 overflow-y-auto" role="log" aria-label="Drop notifications">
           {!feed.length?<p className="py-4 text-sm text-[#9ca3af]">No new drops recorded.</p>:feed.map(event=><div key={event.key} className={"rounded-md border px-2.5 py-2 "+(highlightedKeys.has(event.key)?"border-[#d9af43] bg-[#d9af43]/[0.15] text-[#fbd978]":"border-[#292c32] bg-white/[0.025]")}>
-            <div className="flex items-start justify-between gap-2"><div className="text-[14px] font-medium">{itemLabel(event.name)} ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
+            <div className="flex items-start justify-between gap-2"><div className="text-[14px] font-medium"><ItemLabel name={event.name}/> ×{event.quantity}</div>{!event.historical&&!acknowledged.has(event.key)&&<button type="button" onClick={()=>acknowledge([event])} className="shrink-0 text-xs text-[#a5bdff] hover:underline" aria-label={"Dismiss "+event.name+" notification for "+event.username}>Dismiss</button>}</div>
             <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-xs leading-[18px] text-[#a5abb6]"><span>{event.at?time(event.at):event.date}</span></div>
           </div>)}
         </div>
