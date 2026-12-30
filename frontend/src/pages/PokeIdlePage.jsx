@@ -93,7 +93,24 @@ export function sortPokeIdleValues(values) {
   });
 }
 
+// Combine the displayed balance rows without changing the underlying account inventories.
+export function groupAccountRareValues(values) {
+  const groups = new Map();
+  for (const account of values) {
+    const name = /^cloud/i.test(account.username) ? "Cloud" : /^poki/i.test(account.username) ? "Poki" : account.username;
+    const key = name.toLowerCase();
+    const group = groups.get(key) || {username:name, gems:null, unpriced:0, unscanned:0, accountCount:0};
+    if (account.gems !== null) group.gems = (group.gems ?? 0) + account.gems;
+    group.unpriced += account.unpriced;
+    group.unscanned += account.unscanned ? 1 : 0;
+    group.accountCount += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 function AccountValues({values, loading}) {
+  const grouped = groupAccountRareValues(values);
   const known = values.filter(account => account.gems !== null);
   const total = known.length ? known.reduce((sum, account) => sum + account.gems, 0) : null;
   const unpriced = values.reduce((sum, account) => sum + account.unpriced, 0);
@@ -101,10 +118,11 @@ function AccountValues({values, loading}) {
   return <section className={panel+" flex min-h-[112px] min-w-0 flex-col overflow-hidden p-4 xl:col-start-2 xl:row-start-2"} aria-label="Account values">
     <h2 className="shrink-0 text-lg font-semibold text-white">Account values</h2>
     <div className="mt-1 min-h-0 divide-y divide-[#292c32] overflow-y-auto text-[14px] leading-5">
-      {loading ? <p className="py-1 text-[#9ca3af]">Loading accounts…</p> : !values.length ? <p className="py-1 text-[#9ca3af]">No accounts synced</p> : sortPokeIdleValues(values).map(account => <div key={account.username.toLowerCase()} className="flex items-center justify-between gap-2 py-0.5">
+      {loading ? <p className="py-1 text-[#9ca3af]">Loading accounts…</p> : !values.length ? <p className="py-1 text-[#9ca3af]">No accounts synced</p> : sortPokeIdleValues(grouped).map(account => <div key={account.username.toLowerCase()} className="flex items-center justify-between gap-2 py-0.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
           <span className="break-words">{account.username}</span>
-          {account.unscanned ? <span className="text-[11px] text-[#9ca3af]">Not scanned</span> : account.unpriced > 0 && <span className="text-[11px] text-[#9ca3af]">({number(account.unpriced)} unpriced)</span>}
+          {account.unscanned > 0 && <span className="text-[11px] text-[#9ca3af]">{account.unscanned===account.accountCount ? "Not scanned" : `(${account.unscanned} not scanned)`}</span>}
+          {account.unpriced > 0 && <span className="text-[11px] text-[#9ca3af]">({number(account.unpriced)} unpriced)</span>}
         </div>
         <span className={"shrink-0 font-semibold tabular-nums "+(account.gems===null?"text-[#9ca3af]":"text-emerald-400")}>{usd(account.gems)}</span>
       </div>)}
