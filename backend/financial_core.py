@@ -541,11 +541,13 @@ def evaluate_statement(data):
 
 
 SOURCE_KEYS = ("lulo", "loopscale", "stocks", "kryptex", "rollercoin",
-               "salad", "unetwork", "bixberry", "rentals", "neb", "honeygain", "acurast", "minocraft")
+               "salad", "unetwork", "bixberry", "rentals", "neb", "honeygain", "acurast", "minocraft", "pokeidle")
 
 
 def source_key(raw):
     value = re.sub(r"\s+", " ", str(raw or "").strip().lower())
+    if re.search(r"poke\s*idle", value):
+        return "pokeidle"
     if re.search(r"roller\s*coin", value):
         return "rollercoin"
     if re.search(r"unity\s*network|unitynetwork|unetwork", value):
@@ -562,7 +564,8 @@ def debit_for_income(source):
     return {"lulo": "luloCash", "loopscale": "defi",
             "stocks": "brokerage", "kryptex": "platform:kryptex",
             "rollercoin": "platform:rollercoin", "salad": "platform:salad",
-            "unetwork": "platform:unetwork", "bixberry": "platform:bixberry"}.get(source, "platform")
+            "unetwork": "platform:unetwork", "bixberry": "platform:bixberry",
+            "pokeidle": "platform"}.get(source, "platform")
 
 
 def auto_income_journal(month, income_month, manual_journal,

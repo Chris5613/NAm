@@ -3,11 +3,33 @@ import unittest
 from backend.financial_core import (
     compute_profit, classify_cash_flows, split_revenue, equipment_schedule,
     calculate_net_worth, sum_business_rows, evaluate_statement, activity,
-    build_statement_rows,
+    build_statement_rows, auto_income_journal, debit_for_income,
 )
 
 
 class FinancialCoreTests(unittest.TestCase):
+    def test_pokeidle_income_is_recognized_without_duplicate_revenue(self):
+        month = "2026-12"
+        income = {"total": 10.56, "sources": {"PokeIdle": 10.56}}
+        result = auto_income_journal(month, income, [], month, "2026-12-31")
+        self.assertEqual(result["pendingReviewTotal"], 0)
+        self.assertEqual(result["generatedRevenueTotal"], 10.56)
+        self.assertEqual(len(result["entries"]), 1)
+        entry = result["entries"][0]
+        self.assertEqual(entry["id"], "synced-income:2026-12:pokeidle")
+        self.assertEqual(entry["lines"], [
+            {"account": debit_for_income("pokeidle"), "debit": 10.56, "credit": 0},
+            {"account": "revenue", "debit": 0, "credit": 10.56},
+        ])
+        self.assertEqual(debit_for_income("pokeidle"), "platform")
+        manual = [{"date": "2026-12-31", "description": "PokeIdle income",
+                   "lines": [{"account": "platform", "debit": 10.56},
+                             {"account": "revenue", "credit": 10.56}]}]
+        self.assertEqual(auto_income_journal(month, income, manual, month)["entries"], [])
+        unknown = auto_income_journal(month, {"total": 1, "sources": {"Unknown": 1}},
+                                      [], month)
+        self.assertEqual(unknown["pendingReviewTotal"], 1)
+
     def test_compound_and_legacy_entries_have_matching_account_effects(self):
         old = {"id": "old", "debitAccount": "cash", "creditAccount": "revenue",
                "amount": 12.5}
