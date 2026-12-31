@@ -367,7 +367,13 @@ def validate_item(item: dict, old: dict | None, now: datetime) -> dict | None:
                 abs(prev_trx - next_trx) < 0.00000001 and
                 next_price is not None and next_price > 0
             )
-            balance = round(next_trx * next_price, 8) if price_only else prior_balance
+            # Minocraft comes exclusively from its canonical server-owned
+            # tracker (from_tracker), so SOL-only migration/repricing is safe
+            # even without a new wallet quantity timestamp.
+            if project_id == "minocraft-project" and item.get("balanceSource") == "backend-provider-tracker":
+                pass
+            else:
+                balance = round(next_trx * next_price, 8) if price_only else prior_balance
     normalized = {
         "id": project_id,
         "name": str(item.get("name") or project_id)[:128],
@@ -2111,6 +2117,12 @@ def receive_reward_tracker(provider: str, payload: dict, authorization: str = He
                     "activePositions": sum(1 for p in projects.values() if not p.get("inactive")),
                     "projectCount": computed["projectCount"], "source": "backend-project-feed", "updatedAt": now.isoformat()})
     db.commit()
+    if provider == "minocraft":
+        return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"],
+                "balanceCaptured": "SOL" in payload.get("balances", {}),
+                "solBalance": result.get("balances", {}).get("SOL"),
+                "balanceSyncedAt": result.get("balanceSyncedAt"),
+                "balanceUsd": result.get("currentBalance")}
     return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"]}
 
 

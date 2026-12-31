@@ -905,9 +905,10 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // the other Passive Income cards. Both remain balance observations only.
   const { data: backendEarnings, error: backendEarningsError } =
     useBackendEarningsDashboard(getTodayKey().slice(0, 7), true);
-  // Wallet observation retrieval is independent of the earnings dashboard,
-  // so a cached/slow chart request cannot hide an acknowledged balance.
-  const [minocraftDirect, setMinocraftDirect] = useState(null);
+  // Start with the authenticated settings hydration and refresh via the
+  // established settings reader. The dedicated endpoint is a fallback.
+  const [minocraftDirect, setMinocraftDirect] = useState(() => readObject("minocraft_tracker_observation_v1"));
+  const [minocraftReadError, setMinocraftReadError] = useState("");
   useEffect(() => {
     let active = true;
     let pending = false;
@@ -915,18 +916,39 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       if (pending) return;
       pending = true;
       try {
-        const snapshot = await api.get("/api/project-tracking/reward-tracker/minocraft");
-        if (active) setMinocraftDirect(snapshot || {});
-      } catch { /* retain the previous observation on transient failures */ }
-      finally { pending = false; }
+        let snapshot;
+        try {
+          snapshot = await settingsApi.get("minocraft_tracker_observation_v1");
+        } catch {
+          snapshot = await api.get("/api/project-tracking/reward-tracker/minocraft?fresh=" + Date.now());
+        }
+        if (active) {
+          setMinocraftDirect(snapshot || {});
+          setMinocraftReadError(snapshot?.balances?.SOL == null ? "No SOL balance returned by NAm. Open the Minocraft wallet and sync." : "");
+        }
+      } catch (e) {
+        if (active) setMinocraftReadError(e?.message || "Could not read saved SOL balance");
+      } finally { pending = false; }
     }
     read();
     const interval = window.setInterval(read, 10000);
     const visible = () => { if (!document.hidden) read(); };
     document.addEventListener("visibilitychange", visible);
-    return () => { active = false; window.clearInterval(interval); document.removeEventListener("visibilitychange", visible); };
+    window.addEventListener("focus", visible);
+    return () => { active = false; window.clearInterval(interval); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); };
   }, []);
-  const minocraftTracker = minocraftDirect ?? backendEarnings?.projectObservations?.minocraft ?? null;
+  // A cached empty response must never mask a populated server reading.
+  const minocraftRaw = [minocraftDirect, backendEarnings?.projectObservations?.minocraft, readObject("minocraft_tracker_observation_v1")]
+    .filter(s => s?.balances?.SOL != null && Number.isFinite(Number(s.balances.SOL)))
+    .sort((a,b) => Date.parse(b.balanceSyncedAt || b.lastSyncedAt || 0) - Date.parse(a.balanceSyncedAt || a.lastSyncedAt || 0))[0] || null;
+  const minocraftTracker = useMemo(() => {
+    if (!minocraftRaw) return null;
+    const sol = Number(minocraftRaw.balances.SOL);
+    const price = Number(minocraftRaw.prices?.SOL);
+    const complete = sol === 0 || (Number.isFinite(price) && price > 0);
+    return { ...minocraftRaw, balances: {SOL:sol}, balanceComplete:complete,
+      currentBalance: complete ? (sol === 0 ? 0 : sol * price) : null };
+  }, [minocraftRaw?.balances?.SOL, minocraftRaw?.prices?.SOL, minocraftRaw?.balanceSyncedAt, minocraftRaw?.lastSyncedAt]);
   const bixberryTracker = backendEarnings?.projectObservations?.bixberry || null;
   const acurast = backendEarnings?.projectObservations?.acurast || null;
   const honeygainLive = backendEarnings?.projectObservations?.honeygain || null;
@@ -2434,7 +2456,7 @@ if (item.type === "rentals") return (
     onLogoChange={value => setProjectLogo("rentals-project", value)}
   />
 );
-if (item.type === "minocraft") return <MinocraftCard key={item.key} tracker={minocraftTracker} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} todayUsd={displayDailySourceTotals.Minocraft} onDeactivate={() => deactivateProject(item.key)} />;
+if (item.type === "minocraft") return <MinocraftCard key={item.key} tracker={minocraftTracker} readError={minocraftReadError} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} todayUsd={displayDailySourceTotals.Minocraft} onDeactivate={() => deactivateProject(item.key)} />;
 if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} onDeactivate={() => deactivateProject(item.key)} />;
 if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} onDeactivate={() => deactivateProject(item.key)} />;
 

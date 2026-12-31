@@ -36,6 +36,8 @@ SERVER_OWNED_SETTING_KEYS = frozenset({
     "bixberry_bridge_digest_v1",
     "grass_reward_bridge_digest_v1",
     "pokeidle_reward_bridge_digest_v1",
+    "minocraft_reward_bridge_digest_v1",
+    "minocraft_tracker_observation_v1",
     "grass_tracker_observation_v2",
     "pokeidle_tracker_observation_v1",
     "power_telemetry_v1",
