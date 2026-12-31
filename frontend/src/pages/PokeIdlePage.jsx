@@ -38,13 +38,23 @@ function ItemLabel({name}) {
 const gemAmount = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const usd = gems => gems == null ? "—" : new Intl.NumberFormat("en-US", {style:"currency", currency:"USD"}).format(gems * GEM_CASHOUT_USD);
 
+// Persisted by the server; an identical refresh does not erase the last
+// actual movement. A first quote has no movement unless a prior price exists.
+function priceTrend(quote, older) {
+  const stored = gemAmount(quote?.previousGems);
+  const olderAt = Date.parse(older?.at || "");
+  const currentAt = Date.parse(quote?.at || "");
+  const comparison = stored ?? (Number.isFinite(olderAt) && olderAt < currentAt ? gemAmount(older?.gems) : null);
+  return {previousGems:comparison, priceChangedAt:quote?.priceChangedAt || (comparison !== null && comparison !== quote?.gems ? quote?.at : null)};
+}
+
 // The server shares the newest recorded quote across all accounts. Fall back
 // to the latest dated inventory quote only for snapshots without that cache.
 export function rareItemValues(snapshot, accounts) {
   const regular = RARE_ITEMS.map(item => {
     const quote = snapshot?.rareItemQuotes?.[item.id];
     const price = gemAmount(quote?.gems);
-    if (price !== null) return {...item, gems:price, at:quote.at || null, source:quote.source};
+    if (price !== null) return {...item, gems:price, at:quote.at || null, source:quote.source, ...priceTrend(quote,RARE_MARKET_FALLBACKS[item.id])};
     let fallback = null;
     for (const account of accounts) {
       const row = account.rareItems?.find(i => i.itemId === item.id);
@@ -67,7 +77,7 @@ export function rareItemValues(snapshot, accounts) {
     const quote=actualId?snapshot?.rareItemQuotes?.[actualId]:null;
     const price=gemAmount(quote?.gems)??gemAmount(latest?.row.averageGemPrice)??item.gems;
     return {...item,id:actualId||item.id,gems:price,at:quote?.at||latest?.at||item.at||"2026-12-30",
-      source:quote?.source||(quote||latest?undefined:item.source||`Community market 7-day average, ${item.at||"2026-12-30"}`)};
+      source:quote?.source||(quote||latest?undefined:item.source||`Community market 7-day average, ${item.at||"2026-12-30"}`), ...priceTrend(quote, {...item,at:item.at||"2026-12-30"})};
   });
   return [...regular,...named].map(item => {
     const quote = snapshot?.publicMarketScan?.quotes?.[item.name];
@@ -75,9 +85,9 @@ export function rareItemValues(snapshot, accounts) {
     const previousAt = Date.parse(item.at || "");
     if (gemAmount(quote?.gems) !== null && Number.isFinite(marketAt) &&
         (!Number.isFinite(previousAt) || marketAt > previousAt)) {
-      return {...item, gems:quote.gems, at:quote.at, source:quote.source};
+      return {...item, gems:quote.gems, at:quote.at, source:quote.source, ...priceTrend(quote,item)};
     }
-    return item;
+    return {...item,...priceTrend(item,quote)};
   });
 }
 
@@ -145,6 +155,16 @@ function AccountValues({values, loading}) {
   </section>;
 }
 
+function GemPrice({quote}) {
+  if (quote.gems === null) return "—";
+  const old = gemAmount(quote.previousGems);
+  const change = old === null ? 0 : Math.round((quote.gems - old) * 1000000) / 1000000;
+  return <span className="inline-flex items-baseline justify-end gap-1 whitespace-nowrap">
+    <span>{number(quote.gems)}</span>
+    {change !== 0 && <span className={"text-xs font-semibold "+(change > 0 ? "text-emerald-400" : "text-red-400")} title={"Previous price: "+number(old)+" Gems"+(quote.priceChangedAt?" · Changed "+time(quote.priceChangedAt):"")}>{change > 0 ? "+" : "−"}{number(Math.abs(change))}</span>}
+  </span>;
+}
+
 function RareItemValues({quotes, scan}) {
   const scanStatus = ({ok:"Public feed synced",paused:"Public feed paused",stale:"Public feed stale",unavailable:"Public feed unavailable",blocked:"Public feed disabled"})[scan?.status];
   const fresh = quotes.filter(q=>q.source==="Game market average" && Date.now()-Date.parse(q.at)<86400000).length;
@@ -154,10 +174,10 @@ function RareItemValues({quotes, scan}) {
       {scanStatus && <span className={"text-[11px] "+(scan.status==="ok"?"text-emerald-400":"text-[#9ca3af]")} title={[scan.message,scan.checkedAt?"Checked "+time(scan.checkedAt):"",scan.lastSuccessAt?"Last accepted public prices "+time(scan.lastSuccessAt):""].filter(Boolean).join(" · ")}>{scanStatus}</span>}
     </div><span className="shrink-0 text-xs text-[#9ca3af]" title="Number of items read from the game within the last 24 hours. Hover each row for its last recorded time.">{fresh}/{quotes.length} current</span></div>
     <table className="mt-1 w-full table-fixed text-[14px] leading-5">
-      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
+      <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-[104px] pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.gems===null?"No recorded market price":[quote.source||"Last known market average",quote.at?"Recorded "+time(quote.at):""].filter(Boolean).join(" · ")}>
         <th scope="row" className="break-words py-1 pr-1 text-left font-normal xl:whitespace-nowrap"><ItemLabel name={quote.name}/></th>
-        <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
+        <td className="py-1 text-right tabular-nums"><GemPrice quote={quote}/></td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
       </tr>)}</tbody>
     </table>
@@ -290,7 +310,7 @@ export default function PokeIdlePage() {
       <div><h1 className="text-[28px] font-semibold tracking-tight text-white">PokeIdle</h1></div>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
-    <div className="grid items-stretch gap-3.5 xl:grid-cols-[minmax(0,1fr)_448px]">
+    <div className="grid items-stretch gap-3.5 xl:grid-cols-[minmax(0,1fr)_500px]">
       <section className="space-y-3.5 xl:contents xl:space-y-0">
         {loading ? <p className="text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map((group,index)=><section key={group.key} style={{"--pc-row":String(index+1)}} className={panel+" min-w-0 p-3.5 sm:p-[18px] xl:col-start-1 xl:[grid-row:var(--pc-row)]"}>
           <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Monitor size={21} className="text-[#80a8f9]"/><h2 className="text-lg font-semibold text-white">{group.name}</h2><span className="rounded-full bg-white/[.06] px-2 py-1 text-[13px] text-[#9ca3af]">{group.accounts.length} accounts</span></div></header>
@@ -314,5 +334,6 @@ export default function PokeIdlePage() {
     </div>
   </div>;
 }
+
 
 
