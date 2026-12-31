@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/apiClient";
 import { ProjectLogoButton } from "@/components/YieldFarmingComponents";
-const usd = v => v == null ? "—" : Number(v).toLocaleString("en-US", {style:"currency",currency:"USD",maximumFractionDigits:4});
+const usd = v => v == null ? "—" : Number(v).toLocaleString("en-US", {style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:2});
 export default function MinocraftCard({tracker,readError,logo,onLogoChange,onDeactivate}) {
   const [open,setOpen]=useState(false), [token,setToken]=useState(""), [error,setError]=useState(""), [busy,setBusy]=useState(false);
   const synced=tracker?.balanceSyncedAt;
@@ -17,10 +17,10 @@ export default function MinocraftCard({tracker,readError,logo,onLogoChange,onDea
     catch(e){setError(e.message || "Pairing failed");} finally {setBusy(false);}
   }
   return <>
-    <Card className="flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/20" onClick={()=>setOpen(true)}>
+    <Card className="flex w-full min-w-0 items-start gap-2 rounded-2xl border border-border/60 bg-[#13181e] px-3.5 py-2.5 shadow-sm cursor-pointer transition-all duration-200 hover:border-border hover:bg-[#171d24]" onClick={()=>setOpen(true)}>
       <div onClick={e=>e.stopPropagation()}><ProjectLogoButton platform="Minocraft" logo={logo} onLogoChange={onLogoChange}/></div>
-      <div className="flex-1 min-w-0"><div className="flex justify-between gap-2 items-center"><span className="text-sm font-semibold">Minocraft</span><span className={recent?"text-[10px] text-emerald-400":"text-[10px] text-muted-foreground"}>{recent?"• Tracked":synced?"Stale":readError?"Read pending":"Awaiting sync"}</span></div><div className="text-lg font-semibold">{tracker?.currentBalance!=null?usd(tracker.currentBalance):sol!=null?sol.toLocaleString("en-US",{maximumFractionDigits:9})+" SOL":"—"}</div></div>
-      <ChevronRight className="w-4 h-4 text-muted-foreground"/>
+      <div className="flex-1 min-w-0"><div className="flex items-center justify-between gap-1"><span className="min-w-0 truncate text-[12px] font-semibold">Minocraft</span><span className={recent?"text-[10px] text-emerald-400":"text-[10px] text-muted-foreground"}>{recent?"• Tracked":synced?"Stale":readError?"Read pending":"Awaiting sync"}</span></div><div className="mt-0.5 truncate text-[14px] font-semibold tabular-nums">{tracker?.currentBalance!=null?usd(tracker.currentBalance):sol!=null?sol.toLocaleString("en-US",{maximumFractionDigits:9})+" SOL":"—"}</div></div>
+      <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0 text-muted-foreground"/>
     </Card>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-lg max-h-[85vh] overflow-auto"><DialogHeader><DialogTitle className="flex gap-2 items-center"><Pickaxe className="w-5 h-5"/> Minocraft</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3 text-sm">
