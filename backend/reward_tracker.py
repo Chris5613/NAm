@@ -212,6 +212,17 @@ def _apply_drop_income(account):
             credit = min(amount, row["gems"]) * .009
             earned[day] = earned.get(day, 0) - credit
             net[day] = net.get(day, 0) - credit
+    fees = {}
+    for event in account.get("rareItemConfirmations", {}).values():
+        if event.get("status") != "sold":
+            continue
+        day = event["date"]
+        extra = event.get("unaccruedGrossGems", 0) * .009
+        fee = event.get("feeGems", 0) * .009
+        earned[day] = earned.get(day, 0) + extra
+        net[day] = net.get(day, 0) + extra - fee
+        fees[day] = fees.get(day, 0) + fee
+    account["rareSaleFeeDailyUsd"] = {d: round(v, 6) for d, v in fees.items() if v}
     account["dropDailyUsd"] = {d: round(v, 6) for d, v in drops.items()}
     account["earnedDailyUsd"] = {d: round(max(0, v), 6) for d, v in earned.items() if round(v, 6) > 0}
     account["netDailyUsd"] = {d: round(v, 6) for d, v in net.items()}
@@ -220,11 +231,12 @@ def _apply_drop_income(account):
     return account
 
 
-def _update_rare_drops(prior, account, inventory, observed, baseline_ids=()):
+def _update_rare_drops(prior, account, inventory, observed, baseline_ids=(), touched_ids=None):
     day = observed.astimezone(PACIFIC).date().isoformat()
     lots = deepcopy(prior.get("rareDropLots", []))
     allocations = dict(prior.get("rareSaleAllocations", {}))
     notifications = list(prior.get("dropNotifications", []))
+    confirmations = deepcopy(prior.get("rareItemConfirmations", {}))
     # Only complete backpack snapshots establish quantity changes. Price
     # changes alone don't earn anything, and initial holdings are a baseline.
     old_inventory = prior.get("rareItems")
@@ -254,48 +266,108 @@ def _update_rare_drops(prior, account, inventory, observed, baseline_ids=()):
                              "unitGems":item["averageGemPrice"], "source":"estimated-inventory-increase",
                              "detectedAt":observed.isoformat()})
         for item_id, old_qty in before.items():
-            # Consume pre-existing unrecognized inventory first to avoid
-            # attributing its sale to a later tracked drop.
+            if touched_ids is not None and item_id not in touched_ids:
+                continue
+            new_qty = after.get(item_id, {}).get("quantity", 0)
+            removed = old_qty - new_qty
+            if removed <= 0:
+                continue
+            old_item = next(i for i in old_inventory if i["itemId"] == item_id)
+            event_id = observed.isoformat() + ":" + item_id
+            event = {"id": event_id, "itemId": item_id, "name": old_item["name"],
+                     "quantity": removed, "before": old_qty, "after": new_qty,
+                     "at": observed.isoformat(), "date": day,
+                     "unitGems": old_item.get("averageGemPrice"), "status": "pending",
+                     "lots": []}
+            # Reserve accrued quantities only after removing unaccrued stock.
+            # Never guess sale vs use from a wallet credit.
             known = sum(lot["held"] for lot in lots if lot["itemId"] == item_id)
-            removed = max(0, old_qty - after.get(item_id, {}).get("quantity", 0))
-            removed = max(0, removed - max(0, old_qty - known))
-            for lot in lots:
-                if not removed: break
-                if lot["itemId"] != item_id or not lot["held"]: continue
-                qty = min(removed, lot["held"])
+            remaining = max(0, removed - max(0, old_qty - known))
+            for index, lot in enumerate(lots):
+                if not remaining:
+                    break
+                if lot["itemId"] != item_id or not lot["held"]:
+                    continue
+                qty = min(remaining, lot["held"])
                 lot["held"] -= qty
-                lot["pending"] = lot.get("pending", 0) + qty
-                lot["removedDate"] = day
-                removed -= qty
-    # Retain unmatched sales briefly for asynchronous wallet/backpack reads.
-    candidates = dict(prior.get("rareSaleCandidates", {}))
-    for k, row in new_wallet.items():
-        if row["kind"] == "sale":
-            candidates[k] = row
-    candidates = {k:v for k,v in candidates.items()
-                  if 0 <= (date.fromisoformat(day) - date.fromisoformat(v["date"])).days <= 1
-                  and k not in allocations}
-    pending = [l for l in lots if l.get("pending", 0) and
-               0 <= (date.fromisoformat(day) - date.fromisoformat(l["removedDate"])).days <= 1]
-    # Wallet credits do not identify the item. Only reconcile a plausible
-    # single-item, single-sale match; ambiguous credits remain independent.
-    if len({l["itemId"] for l in pending}) == 1 and len(candidates) == 1:
-        event_id, sale = next(iter(candidates.items()))
-        qty = sum(l["pending"] for l in pending)
-        estimated = sum(l["pending"] * l["unitGems"] for l in pending)
-        if qty and estimated > 0 and .5 * estimated <= sale["gems"] <= 2 * estimated:
-            for lot in pending:
-                count = lot.pop("pending")
-                lot["sold"] = lot.get("sold", 0) + count
-                lot["settledGems"] = lot.get("settledGems", 0) + sale["gems"] * count / qty
-            allocations[event_id] = sale["gems"]
-            candidates.pop(event_id)
+                event["lots"].append({"index": index, "quantity": qty})
+                remaining -= qty
+            confirmations[event_id] = event
+    account["rareItemConfirmations"] = confirmations
     account["rareDropLots"] = lots
     account["dropNotifications"] = notifications[-2000:]
     account["rareSaleAllocations"] = allocations
-    account["rareSaleCandidates"] = candidates
     account["rareWalletIds"] = list(wallet)
     account["rareMarketIds"] = list(market)
+
+
+def confirm_rare_item_decrease(tracker, username, event_id, action, observed, *,
+                               gross_gems=None, fee_gems=None, wallet_id=None):
+    if not isinstance(username, str) or not isinstance(event_id, str):
+        raise ValueError("Invalid confirmation identity")
+    if action not in ("sold", "used", "later"):
+        raise ValueError("Invalid confirmation action")
+    accounts = dict(tracker.get("accounts", {}))
+    identity = username.strip().casefold()
+    if identity not in accounts:
+        raise ValueError("Unknown PokeIdle account")
+    account = deepcopy(accounts[identity])
+    event = account.get("rareItemConfirmations", {}).get(event_id)
+    if not event:
+        raise ValueError("Unknown inventory decrease")
+    if event["status"] != "pending":
+        # Retrying a successful POST is safe; conflicting changes are rejected.
+        if event["status"] == action and (action != "sold" or
+            (event["grossGems"], event["feeGems"], event.get("walletId")) ==
+            (gross_gems, fee_gems, wallet_id)):
+            return tracker
+        raise ValueError("This inventory change has already been confirmed")
+    if action == "later":
+        return tracker
+    if action == "sold":
+        gross = numeric(gross_gems, "gross sale gems", 1e12)
+        fee = numeric(fee_gems, "sale fee gems", 1e12)
+        if gross <= 0 or fee > gross:
+            raise ValueError("Enter gross sale proceeds and a fee no larger than proceeds")
+        allocations = account.setdefault("rareSaleAllocations", {})
+        if wallet_id is not None:
+            if not isinstance(wallet_id, str):
+                raise ValueError("Invalid wallet credit")
+            row = account.get("walletRows", {}).get(wallet_id)
+            if not row or row["kind"] != "sale" or wallet_id in allocations or abs(row["gems"] - (gross-fee)) > 1e-6:
+                raise ValueError("Wallet sale must be unallocated and match the net proceeds")
+            allocations[wallet_id] = row["gems"]
+        # Preserve existing accrual accounting: settle tracked lots at gross
+        # proceeds, while only unaccrued stock earns additional sales income.
+        allocated = 0
+        for part in event["lots"]:
+            lot = account["rareDropLots"][part["index"]]
+            count = part["quantity"]
+            value = gross * count / event["quantity"]
+            lot["sold"] = lot.get("sold", 0) + count
+            lot["settledGems"] = lot.get("settledGems", 0) + value
+            allocated += value
+        event.update(grossGems=gross, feeGems=fee, walletId=wallet_id,
+                     unaccruedGrossGems=max(0, gross-allocated))
+    event.update(status=action, confirmedAt=observed.isoformat())
+    _apply_drop_income(account)
+    accounts[identity] = account
+    return _aggregate_accounts(accounts, tracker.get("rareItemQuotes"))
+
+
+def rare_sale_fee_journal(tracker, month):
+    """Generate one balanced expense per day from explicitly confirmed fees."""
+    fees = {}
+    for account in tracker.get("accounts", {}).values():
+        for day, amount in account.get("rareSaleFeeDailyUsd", {}).items():
+            if day.startswith(month + "-"):
+                fees[day] = fees.get(day, 0) + amount
+    from .financial_core import cents, debit_for_income
+    return [{"id": "pokeidle-sale-fees:" + day, "date": day,
+             "description": "PokeIdle confirmed marketplace fees", "automatic": True,
+             "lines": [{"account": "fees", "debit": cents(amount), "credit": 0},
+                       {"account": debit_for_income("pokeidle"), "debit": 0, "credit": cents(amount)}]}
+            for day, amount in sorted(fees.items()) if cents(amount) > 0]
 
 
 def _apply_confirmed_boss_token(tracker, user_id):
@@ -526,7 +598,7 @@ def _aggregate_accounts(accounts, quotes=None):
                 "withdrawalGems", "pvpRewardGems", "walletUnparsedRows"):
         result[key] = sum(a.get(key, 0) or 0 for a in entries)
     result["balanceUsd"] = round(result["gems"] * .009, 6)
-    for key in ("earnedDailyUsd", "netDailyUsd", "dropDailyUsd"):
+    for key in ("earnedDailyUsd", "netDailyUsd", "dropDailyUsd", "rareSaleFeeDailyUsd"):
         totals = {}
         for account in entries:
             for day, amount in account.get(key, {}).items():
@@ -619,7 +691,8 @@ def merge_observation(provider, previous, payload, observed, *, valuation_at=Non
                 quotes[key] = {"gems":143, "at":"2026-12-29T07:19:31.242000+00:00"}
             if key in quotes:
                 item["averageGemPrice"] = quotes[key]["gems"]
-        _update_rare_drops(prior, account, inventory, observed, baseline_ids)
+        _update_rare_drops(prior, account, inventory, observed, baseline_ids,
+                           touched if payload.get("rareItemsPartial") is True else None)
         account["rareItems"] = inventory
         account["rareItemsSeenAt"] = observed.isoformat()
     _apply_drop_income(account)
@@ -648,6 +721,7 @@ def overlay_pokeidle_income(history, tracker, current_month):
                        "projectTotal": round(row["projectTotal"] + delta, 6),
                        "total": round(row["total"] + delta, 6)}
     return {**history, "months": [rows[k] for k in sorted(rows)]}
+
 
 
 

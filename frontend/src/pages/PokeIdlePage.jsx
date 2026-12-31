@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Monitor } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
+import { api } from "@/lib/apiClient";
 import { pokeIdleDropFeed, usePokeIdleSnapshot } from "@/lib/pokeIdleNotifications";
 export { pokeIdleDropFeed };
 
@@ -284,6 +285,60 @@ function AccountCard({account, highlights}) {
   </article>;
 }
 
+function DecreaseReview({event, account, onDone, onLater}) {
+  const [selling,setSelling]=useState(false);
+  const [gross,setGross]=useState("");
+  const [fee,setFee]=useState("0");
+  const [walletId,setWalletId]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const valid=gross.trim()!=="" && fee.trim()!=="" && Number.isFinite(Number(gross)) && Number.isFinite(Number(fee)) && Number(gross)>0 && Number(fee)>=0 && Number(fee)<=Number(gross);
+  const credits=Object.entries(account.walletRows||{}).filter(([id,row])=>row.kind==="sale" && !Object.hasOwn(account.rareSaleAllocations||{},id) && row.date===event.date);
+  const matching=valid ? credits.filter(([,row])=>Math.abs(row.gems-(Number(gross)-Number(fee)))<0.000001) : [];
+  async function confirm(action) {
+    if (busy || (action==="sold" && (!valid || (matching.length>0 && !walletId) || (walletId && walletId!=="manual" && !matching.some(([id])=>id===walletId))))) return;
+    setBusy(true);setError("");
+    try {
+      await api.post("/api/project-tracking/reward-tracker/pokeidle/confirm-decrease", {
+        username:account.username,eventId:event.id,action,
+        ...(action==="sold"?{grossGems:Number(gross),feeGems:Number(fee),walletId:walletId==="manual"?null:walletId||null}:{})
+      });
+      toast.success(action==="used"?"Item use confirmed":"Sale confirmed");
+      onDone();
+    } catch(e){setError(e.message||"Could not save confirmation");}
+    finally{setBusy(false);}
+  }
+  const btn="rounded-md border border-[#414650] px-3 py-1.5 text-sm font-medium hover:bg-white/10 disabled:opacity-50";
+  return <article className="rounded-lg border border-amber-500/25 bg-amber-500/[.04] p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><div className="font-semibold"><ItemLabel name={event.name}/> <span className="text-amber-300">−{number(event.quantity)}</span></div>
+      <div className="text-xs text-[#9ca3af]">{account.username} · {time(event.at)}</div></div>
+      <span className="tabular-nums text-sm">{number(event.before)} → {number(event.after)}</span>
+      {!selling&&<div className="flex gap-2"><button className={btn+" text-emerald-300"} onClick={()=>setSelling(true)}>Sold</button><button className={btn} disabled={busy} onClick={()=>confirm("used")}>Used</button><button className={btn} disabled={busy} onClick={onLater}>Later</button></div>}
+    </div>
+    {selling&&<form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();confirm("sold");}}>
+      <label className="text-xs text-[#c2c7d0]">Total gross Gems<input required type="number" min="0.000001" step="any" value={gross} onChange={e=>{setGross(e.target.value);setWalletId("");}} className="mt-1 block w-36 rounded border border-[#414650] bg-[#0b0d10] p-2 text-sm text-white" placeholder="Actual sale price"/></label>
+      <label className="text-xs text-[#c2c7d0]">Fee (Gems)<input required type="number" min="0" step="any" value={fee} onChange={e=>{setFee(e.target.value);setWalletId("");}} className="mt-1 block w-28 rounded border border-[#414650] bg-[#0b0d10] p-2 text-sm text-white"/></label>
+      {valid&&<span className="py-2 text-xs text-emerald-300">Net: {number(Number(gross)-Number(fee))} Gems</span>}
+      {matching.length>0&&<label className="text-xs text-[#c2c7d0]">Match wallet sale<select required value={walletId} onChange={e=>setWalletId(e.target.value)} className="mt-1 block rounded border border-[#414650] bg-[#0b0d10] p-2 text-sm text-white"><option value="">Choose matching credit</option>{matching.map(([id,row])=><option key={id} value={id}>{row.date} · {number(row.gems)} Gems · {id.slice(0,8)}</option>)}<option value="manual">Separate sale (not this credit)</option></select></label>}
+      <button className={btn+" text-emerald-300"} type="submit" disabled={busy||!valid||(matching.length>0&&!walletId)}>Confirm sale</button><button className={btn} type="button" disabled={busy} onClick={()=>setSelling(false)}>Cancel</button>
+    </form>}
+    {error&&<p role="alert" className="mt-2 text-sm text-red-400">{error}</p>}
+  </article>;
+}
+
+function PendingDecreases({accounts}) {
+  const [resolved,setResolved]=useState(()=>new Set());
+  const [later,setLater]=useState(()=>new Set());
+  const all=accounts.flatMap(account=>Object.values(account.rareItemConfirmations||{}).filter(e=>e.status==="pending").map(event=>({event,account,key:account.username.toLowerCase()+":"+event.id}))).filter(row=>!resolved.has(row.key)).sort((a,b)=>String(a.event.at).localeCompare(String(b.event.at)));
+  if(!all.length)return null;
+  const visible=all.filter(row=>!later.has(row.key));
+  return <section className={panel+" border-amber-500/30 p-3.5"} aria-label="Pending inventory confirmations">
+    <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-lg font-semibold text-amber-200"><Bell size={18}/>Inventory confirmations <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs">{all.length}</span></h2>{visible.length<all.length&&<button className="text-sm text-amber-300 hover:underline" onClick={()=>setLater(new Set())}>Review later items</button>}</div>
+    {visible.length>0&&<div className="mt-2 max-h-[270px] space-y-2 overflow-y-auto">{visible.map(({event,account,key})=><DecreaseReview key={key} event={event} account={account} onDone={()=>setResolved(p=>new Set([...p,key]))} onLater={()=>setLater(p=>new Set([...p,key]))}/>)}</div>}
+  </section>;
+}
+
 export default function PokeIdlePage() {
   const {snapshot, error, loading, accounts, feed, unread, unreadQuantity, acknowledged, acknowledge} = usePokeIdleSnapshot();
   const {user} = useAuth();
@@ -310,6 +365,7 @@ export default function PokeIdlePage() {
       <div><h1 className="text-[28px] font-semibold tracking-tight text-white">PokeIdle</h1></div>
     </header>
     {error && <div role="alert" className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm text-amber-300">{error} — showing last available data.</div>}
+    <PendingDecreases key={user?.id} accounts={accounts}/>
     <div className="grid items-stretch gap-3.5 xl:grid-cols-[minmax(0,1fr)_500px]">
       <section className="space-y-3.5 xl:contents xl:space-y-0">
         {loading ? <p className="text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map((group,index)=><section key={group.key} style={{"--pc-row":String(index+1)}} className={panel+" min-w-0 p-3.5 sm:p-[18px] xl:col-start-1 xl:[grid-row:var(--pc-row)]"}>
@@ -334,6 +390,7 @@ export default function PokeIdlePage() {
     </div>
   </div>;
 }
+
 
 
 

@@ -1493,7 +1493,12 @@ async def evaluate_financial_current_ledger(
         "closedMonths": source.get("financials_month_closes_v1"),
         "phones": source.get("financials_unetwork_business_phones_v1"),
         "confirmedMovements": source.get("financials_confirmed_movements_v1"),
+        "pokeidleFeeEntries": [],
     }
+    if isinstance(month, str) and re.fullmatch(r"\d{4}-\d{2}", month):
+        from ..reward_tracker import rare_sale_fee_journal
+        projection["pokeidleFeeEntries"] = rare_sale_fee_journal(
+            setting(db, user.id, "pokeidle_tracker_observation_v1") or {}, month)
     try:
         result = current_financial_ledger(projection)
         return {**result, "calculatedAt": datetime.now(timezone.utc).isoformat()}
@@ -2037,6 +2042,24 @@ def read_reward_tracker(provider: str, user: User = Depends(current_user), db: S
             snapshot = {**snapshot, "publicMarketScan": scan}
     return snapshot
 
+@router.post("/reward-tracker/pokeidle/confirm-decrease")
+def confirm_pokeidle_decrease(payload: dict, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from ..reward_tracker import confirm_rare_item_decrease
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    key = reward_tracker_key("pokeidle")
+    try:
+        result = confirm_rare_item_decrease(
+            setting(db, user.id, key) or {}, payload.get("username"),
+            payload.get("eventId"), payload.get("action"), datetime.now(timezone.utc),
+            gross_gems=payload.get("grossGems"), fee_gems=payload.get("feeGems"),
+            wallet_id=payload.get("walletId"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    save_setting(db, user.id, key, result)
+    db.commit()
+    return {"accepted": True}
+
+
 @router.post("/reward-tracker/{provider}/observe")
 def receive_reward_tracker(provider: str, payload: dict, authorization: str = Header(default=""), db: Session = Depends(get_db)):
     from ..reward_tracker import merge_observation
@@ -2064,5 +2087,6 @@ def receive_reward_tracker(provider: str, payload: dict, authorization: str = He
     save_setting(db, uid, key, result)
     db.commit()
     return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"]}
+
 
 

@@ -73,6 +73,10 @@ def current_financial_ledger(data):
             movements, month, posted_ids, manual)
         expenses = project_automatic_expenses(
             month, rows, manual, data.get("autoPower", 0), as_of=today_key)
+        fee_entries = [posted(e) for e in sequence(data.get("pokeidleFeeEntries"))
+                       if isinstance(e, dict) and month_of(e) == month
+                       and not any(m.get("id") == e.get("id") for m in manual)]
+        expenses["entries"] = sequence(expenses.get("entries")) + fee_entries
         entries = (manual_entries + sequence(income.get("entries")) +
                    approved_movements + sequence(expenses.get("entries")))
     if month == CUTOFF:
@@ -92,3 +96,4 @@ def current_financial_ledger(data):
         "financialLedgerMutated": False,
         "income": income, "automaticExpenses": expenses,
     }
+

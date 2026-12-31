@@ -98,6 +98,10 @@ def test_confirmed_drop_backfill_idempotent_and_pacific_date():
     assert len(r["accounts"]["cloud98"]["rareDropLots"]) == 1
     r = merge_observation("pokeidle",r,{**p,"rareItems":[],"gems":7,
         "walletRows":[{"id":"a"*64,"kind":"sale","gems":7,"at":(now+timedelta(days=1)).isoformat()}]},now+timedelta(days=1))
+    from backend.reward_tracker import confirm_rare_item_decrease
+    event = next(iter(r["accounts"]["cloud98"]["rareItemConfirmations"]))
+    r = confirm_rare_item_decrease(r,"Cloud98",event,"sold",now+timedelta(days=1),
+                                   gross_gems=7, fee_gems=0, wallet_id="a"*64)
     assert r["earnedDailyUsd"] == {"2026-12-27": .063}
     assert r["balanceUsd"] == .063
     assert overlay_pokeidle_income({"months":[]},r,"2026-12")["months"][0]["sources"]["PokeIdle"] == .063
@@ -262,3 +266,44 @@ def test_today_reprices_unsold_portion_and_preserves_settlement_and_old_unpriced
     assert r["rareDropLots"][0]["settledGems"] == 10
     assert r["dropNotifications"][0]["unitGems"] is None
     assert lot["unitGems"] == 7
+
+
+def test_inventory_confirmation_flow_partial_baseline_and_retries():
+    from backend.reward_tracker import confirm_rare_item_decrease, rare_sale_fee_journal
+    def payload(qty):
+        return {"username":"Poki","rareItemsSeen":True,"rareItemsPartial":True,
+                "rareItems":[{"itemId":"i70000","name":"Boss Token","quantity":qty,"averageGemPrice":8}]}
+    r=merge_observation("pokeidle",{},payload(2),NOW)
+    assert not r["accounts"]["poki"].get("rareItemConfirmations")
+    r=merge_observation("pokeidle",r,payload(4),NOW+timedelta(minutes=1))
+    assert r["lifetimeEarnedUsd"]==.144
+    r=merge_observation("pokeidle",r,payload(3),NOW+timedelta(minutes=2))
+    a=r["accounts"]["poki"]
+    event=next(iter(a["rareItemConfirmations"]))
+    assert a["rareItems"][0]["quantity"]==3
+    assert a["rareItemConfirmations"][event]["status"]=="pending"
+    assert confirm_rare_item_decrease(r,"Poki",event,"later",NOW)==r
+    r=confirm_rare_item_decrease(r,"Poki",event,"used",NOW)
+    assert r["lifetimeEarnedUsd"]==.144
+    assert r["netDailyUsd"]==r["earnedDailyUsd"]
+    assert confirm_rare_item_decrease(r,"Poki",event,"used",NOW)==r
+    # Explicit partial zero removes inventory, but a partial unrelated item
+    # observation and a heartbeat do not create phantom decreases.
+    unrelated={"username":"Poki","rareItemsPartial":True,"rareItemsSeen":True,
+        "rareItems":[{"itemId":"i70011","name":"Key Fragment","quantity":0}]}
+    r=merge_observation("pokeidle",r,unrelated,NOW+timedelta(minutes=3))
+    assert len(r["accounts"]["poki"]["rareItemConfirmations"])==1
+    r=merge_observation("pokeidle",r,payload(1),NOW+timedelta(minutes=4))
+    e=next(e for e in r["accounts"]["poki"]["rareItemConfirmations"].values() if e["status"]=="pending")
+    assert e["quantity"]==2 and e["lots"]==[{"index":0,"quantity":1}]
+    with pytest.raises(ValueError):
+        confirm_rare_item_decrease(r,"Poki",e["id"],"sold",NOW,gross_gems=20,fee_gems=21)
+    r=confirm_rare_item_decrease(r,"Poki",e["id"],"sold",NOW,gross_gems=20,fee_gems=2)
+    assert r["lifetimeEarnedUsd"]==.252 # 10 gross tracked, 10 baseline, 8 other drop
+    assert r["rareSaleFeeDailyUsd"]=={"2026-12-26":.018}
+    assert r["netDailyUsd"]=={"2026-12-26":.234}
+    assert rare_sale_fee_journal(r,"2026-12")[0]["lines"][0]=={"account":"fees","debit":.02,"credit":0}
+    assert confirm_rare_item_decrease(r,"Poki",e["id"],"sold",NOW,gross_gems=20,fee_gems=2)==r
+    r=merge_observation("pokeidle",r,payload(1),NOW+timedelta(minutes=5))
+    assert len(r["accounts"]["poki"]["rareItemConfirmations"])==2
+    assert r["lifetimeEarnedUsd"]==.252
