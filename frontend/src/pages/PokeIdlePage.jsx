@@ -69,7 +69,16 @@ export function rareItemValues(snapshot, accounts) {
     return {...item,id:actualId||item.id,gems:price,at:quote?.at||latest?.at||item.at||"2026-12-30",
       source:quote?.source||(quote||latest?undefined:item.source||`Community market 7-day average, ${item.at||"2026-12-30"}`)};
   });
-  return [...regular,...named];
+  return [...regular,...named].map(item => {
+    const quote = snapshot?.publicMarketScan?.quotes?.[item.name];
+    const marketAt = Date.parse(quote?.at || "");
+    const previousAt = Date.parse(item.at || "");
+    if (gemAmount(quote?.gems) !== null && Number.isFinite(marketAt) &&
+        (!Number.isFinite(previousAt) || marketAt > previousAt)) {
+      return {...item, gems:quote.gems, at:quote.at, source:quote.source};
+    }
+    return item;
+  });
 }
 
 export function accountRareValues(accounts, quotes) {
@@ -136,10 +145,14 @@ function AccountValues({values, loading}) {
   </section>;
 }
 
-function RareItemValues({quotes}) {
+function RareItemValues({quotes, scan}) {
+  const scanStatus = ({ok:"Public feed synced",paused:"Public feed paused",stale:"Public feed stale",unavailable:"Public feed unavailable",blocked:"Public feed disabled"})[scan?.status];
   const fresh = quotes.filter(q=>q.source==="Game market average" && Date.now()-Date.parse(q.at)<86400000).length;
   return <section className={panel+" min-w-0 p-4 xl:col-start-2 xl:row-start-3"} aria-label="Rare item values">
-    <div className="flex items-baseline justify-between gap-2"><h2 className="text-lg font-semibold text-white">Rare item values</h2><span className="shrink-0 text-xs text-[#9ca3af]" title="Number of items read from the game within the last 24 hours. Hover each row for its last recorded time.">{fresh}/{quotes.length} current</span></div>
+    <div className="flex items-baseline justify-between gap-2"><div className="flex flex-wrap items-center justify-between gap-1">
+      <h2 className="text-lg font-semibold text-white">Rare item values</h2>
+      {scanStatus && <span className={"text-[11px] "+(scan.status==="ok"?"text-emerald-400":"text-[#9ca3af]")} title={[scan.message,scan.checkedAt?"Checked "+time(scan.checkedAt):"",scan.lastSuccessAt?"Last accepted public prices "+time(scan.lastSuccessAt):""].filter(Boolean).join(" · ")}>{scanStatus}</span>}
+    </div><span className="shrink-0 text-xs text-[#9ca3af]" title="Number of items read from the game within the last 24 hours. Hover each row for its last recorded time.">{fresh}/{quotes.length} current</span></div>
     <table className="mt-1 w-full table-fixed text-[14px] leading-5">
       <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
       <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.gems===null?"No recorded market price":[quote.source||"Last known market average",quote.at?"Recorded "+time(quote.at):""].filter(Boolean).join(" · ")}>
@@ -296,9 +309,10 @@ export default function PokeIdlePage() {
         </div>
         </section>
         <AccountValues values={accountValues} loading={loading}/>
-        <RareItemValues quotes={quotes}/>
+        <RareItemValues quotes={quotes} scan={snapshot?.publicMarketScan}/>
       </aside>
     </div>
   </div>;
 }
+
 
