@@ -42,11 +42,13 @@ def from_tracker(item, trackers):
         return None
 
     if project_id == "minocraft-project":
+        from .minocraft import sol_snapshot
+        tracker = sol_snapshot(tracker)
         if not tracker.get("balanceComplete") or tracker.get("currentBalance") is None or not tracker.get("balanceSyncedAt"):
             return None
         derived = {"balanceUsd": tracker["currentBalance"], "sourceLastSyncedAt": tracker["balanceSyncedAt"],
                    "assetBalances": [{"symbol": coin, "amount": qty, "balanceUsd": qty * tracker.get("prices", {}).get(coin, 0)}
-                                     for coin, qty in tracker.get("balances", {}).items() if coin != "MINO"]}
+                                     for coin, qty in tracker.get("balances", {}).items() if coin == "SOL"]}
     elif project_id == "rollercoin-project":
         values = wallet_values(tracker)
         synced_at = max((row["syncedAt"] for row in values.values() if row["syncedAt"]), default=None)

@@ -905,7 +905,28 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // the other Passive Income cards. Both remain balance observations only.
   const { data: backendEarnings, error: backendEarningsError } =
     useBackendEarningsDashboard(getTodayKey().slice(0, 7), true);
-  const minocraftTracker = backendEarnings?.projectObservations?.minocraft || null;
+  // Wallet observation retrieval is independent of the earnings dashboard,
+  // so a cached/slow chart request cannot hide an acknowledged balance.
+  const [minocraftDirect, setMinocraftDirect] = useState(null);
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    async function read() {
+      if (pending) return;
+      pending = true;
+      try {
+        const snapshot = await api.get("/api/project-tracking/reward-tracker/minocraft");
+        if (active) setMinocraftDirect(snapshot || {});
+      } catch { /* retain the previous observation on transient failures */ }
+      finally { pending = false; }
+    }
+    read();
+    const interval = window.setInterval(read, 10000);
+    const visible = () => { if (!document.hidden) read(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { active = false; window.clearInterval(interval); document.removeEventListener("visibilitychange", visible); };
+  }, []);
+  const minocraftTracker = minocraftDirect ?? backendEarnings?.projectObservations?.minocraft ?? null;
   const bixberryTracker = backendEarnings?.projectObservations?.bixberry || null;
   const acurast = backendEarnings?.projectObservations?.acurast || null;
   const honeygainLive = backendEarnings?.projectObservations?.honeygain || null;

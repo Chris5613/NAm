@@ -39,7 +39,7 @@ from ..bitcoin_valuation import wallet_evidence, combine_crypto_valuation
 from ..provider_stats import current_keys, provider_stats, rollercoin_stats
 from ..provider_monthly_income import monthly_provider_income
 from ..reward_tracker import overlay_pokeidle_income, apply_confirmed_pokeidle_drop
-from ..minocraft import KEY as MINOCRAFT_KEY, merge_minocraft, overlay_income as overlay_minocraft_income
+from ..minocraft import KEY as MINOCRAFT_KEY, merge_minocraft, sol_snapshot, overlay_income as overlay_minocraft_income
 from ..rollercoin_gap_allocation import corrected_rollercoin_day
 from ..rollercoin_wallet_observations import observe_wallet, TRACKER as ROLLERCOIN_TRACKER_KEY
 from .resources import lock_setting_key
@@ -1169,7 +1169,7 @@ async def earnings_dashboard(
         "honeygain": honeygain_observation,
         "grass": setting(db, user.id, "grass_tracker_observation_v2"),
         "pokeidle": setting(db, user.id, "pokeidle_tracker_observation_v1"),
-        "minocraft": setting(db, user.id, MINOCRAFT_KEY),
+        "minocraft": sol_snapshot(setting(db, user.id, MINOCRAFT_KEY)),
     }
     monthly_snapshots = setting(db, user.id, "yield_monthly_snapshots_v1")
     if isinstance(monthly_snapshots, dict):
@@ -2038,6 +2038,8 @@ def pair_reward_tracker(provider: str, user: User = Depends(current_user), db: S
 @router.get("/reward-tracker/{provider}")
 def read_reward_tracker(provider: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     snapshot = setting(db, user.id, reward_tracker_key(provider)) or {}
+    if provider == "minocraft":
+        return sol_snapshot(snapshot)
     if provider == "pokeidle":
         from ..pokeidle_public_market import CACHE_KEY
         scan = setting(db, user.id, CACHE_KEY)

@@ -19,52 +19,45 @@ def coin_map(rows, allowed, limit=1e12):
         raise ValueError("Invalid Minocraft currency data")
     return {coin:amount(value,limit) for coin,value in rows.items()}
 
-def merge_minocraft(previous, payload, observed):
+def sol_snapshot(previous):
+    """Normalize old multi-coin readings without inventing a missing SOL balance."""
     result=deepcopy(previous or {})
+    if not result:
+        return result
+    old_balances=result.get("balances",{})
+    old_prices=result.get("prices",{})
+    balances={k:v for k,v in old_balances.items() if k=="SOL"}
+    prices={k:v for k,v in old_prices.items() if k=="SOL" and v>0}
+    result["balances"]=balances
+    result["prices"]=prices
+    sol=balances.get("SOL")
+    price=prices.get("SOL")
+    result["balanceComplete"]=sol is not None and (sol==0 or price is not None)
+    result["currentBalance"]=round(sol*price,8) if sol is not None and price is not None else (0 if sol==0 else None)
+    result["unpricedCoins"]=["SOL"] if sol is not None and sol>0 and price is None else []
+    result["trackedCurrency"]="SOL"
+    # Historical confirmed earnings remain unchanged. Discard unnecessary live
+    # projections and other currencies from the current wallet view.
+    for k in ("pools","poolRanking","powerPh","powerSyncedAt","rewards","rewardSyncedAt","estimatedDailyUsd"):
+        result.pop(k,None)
+    return result
+
+def merge_minocraft(previous, payload, observed):
+    result=sol_snapshot(previous)
     stamp=observed.isoformat()
     if result.get("lastSyncedAt") and datetime.fromisoformat(result["lastSyncedAt"])>=observed:
         return result
+    # Accept old extension payloads but only record SOL. A zero SOL balance
+    # is a real observation; an absent SOL balance is not.
     prices=coin_map(payload.get("prices",{}),COINS,1e7)
-    prices={**result.get("prices",{}),**{k:v for k,v in prices.items() if v>0},"USDT":1}
-    result["prices"]=prices
-    if "balances" in payload:
-        balances=coin_map(payload["balances"],COINS|{"MINO"})
-        if balances:
-            result["balances"]={**result.get("balances",{}),**balances}
-            result["balanceSyncedAt"]=stamp
-    balances=result.get("balances",{})
-    crypto={k:v for k,v in balances.items() if k in COINS}
-    result["unpricedCoins"]=[k for k,v in crypto.items() if v and k not in prices]
-    result["balanceComplete"]=COINS.issubset(crypto) and not result["unpricedCoins"]
-    result["currentBalance"]=round(sum(v*prices.get(k,0) for k,v in crypto.items()),8) if crypto else None
-    if "powerPh" in payload:
-        result["powerPh"]=amount(payload["powerPh"],1e9)
-        result["powerSyncedAt"]=stamp
-    pools=deepcopy(result.get("pools",{}))
-    rows=payload.get("pools",{})
-    if not isinstance(rows,dict) or set(rows)-(COINS|{"MINO"}):
-        raise ValueError("Invalid pool list")
-    for coin,row in rows.items():
-        if not isinstance(row,dict): raise ValueError("Invalid pool")
-        pools[coin]={"reward":amount(row.get("reward")),
-                     "mine":amount(row.get("mine"),1e9),
-                     "net":amount(row.get("net"),1e9),"at":stamp}
-    result["pools"]=pools
-    if "rewards" in payload:
-        result["rewards"]=coin_map(payload["rewards"],COINS|{"MINO"})
-        result["rewardSyncedAt"]=stamp
-    # Use total fleet power and subtract the user's existing allocation before
-    # simulating a move. Never infer a pool's total from participant count.
-    power=result.get("powerPh")
-    current=[]
-    for coin,row in pools.items():
-        if coin not in COINS or coin not in prices or power is None or not power: continue
-        if observed-datetime.fromisoformat(row["at"])>timedelta(minutes=15): continue
-        denominator=max(0,row["net"]-row["mine"])+power
-        daily=48*row["reward"]*power/denominator
-        current.append({"coin":coin,"dailyCoins":daily,"dailyUsd":round(daily*prices[coin],8),"networkPh":row["net"],"at":row["at"]})
-    result["poolRanking"]=sorted(current,key=lambda r:-r["dailyUsd"])
-    result["estimatedDailyUsd"]=round(48*sum(v*prices.get(k,0) for k,v in result.get("rewards",{}).items() if k in COINS),8) if result.get("rewardSyncedAt") else None
+    balances=coin_map(payload.get("balances",{}),COINS|{"MINO"})
+    if "SOL" in prices and prices["SOL"]>0:
+        result.setdefault("prices",{})["SOL"]=prices["SOL"]
+    if "SOL" in balances:
+        result["balances"]={"SOL":balances["SOL"]}
+        result["balanceSyncedAt"]=stamp
+    result=sol_snapshot(result)
+    prices=result.get("prices",{})
     # Only explicitly identified mining credits become actual earnings. A
     # wallet balance increase, a deposit, or a projected reward is NOT income.
     ledger=deepcopy(result.get("miningCredits",{}))
@@ -75,6 +68,8 @@ def merge_minocraft(previous, payload, observed):
     for row in credit_rows:
         if not isinstance(row,dict) or not re.fullmatch(r"[a-f0-9]{64}",str(row.get("id",""))) or row.get("coin") not in COINS:
             raise ValueError("Invalid credit identity")
+        if row["coin"]!="SOL":
+            continue
         try:
             booked=datetime.fromisoformat(row["at"])
             if booked.tzinfo is None or booked>observed+timedelta(seconds=30): raise ValueError()
