@@ -2058,7 +2058,7 @@ def receive_reward_tracker(provider: str, payload: dict, authorization: str = He
     if at is None or at > now + timedelta(seconds=30) or at < now - timedelta(minutes=10):
         raise HTTPException(422, "Observation must be recent")
     try:
-        result = merge_observation(provider, setting(db, uid, key) or {}, payload, at)
+        result = merge_observation(provider, setting(db, uid, key) or {}, payload, at, valuation_at=now)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     save_setting(db, uid, key, result)

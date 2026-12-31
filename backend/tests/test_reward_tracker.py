@@ -112,12 +112,12 @@ def test_future_rare_drop_quantity_not_price_and_purchase_not_income():
     r=merge_observation("pokeidle",r,payload(3),NOW+timedelta(minutes=1))
     assert r["earnedDailyUsd"] == {"2026-12-26": .063}
     r=merge_observation("pokeidle",r,payload(3,9),NOW+timedelta(minutes=2))
-    assert r["lifetimeEarnedUsd"] == .063
+    assert r["lifetimeEarnedUsd"] == .081
     r=merge_observation("pokeidle",r,payload(4,9,marketRows=[{"id":"d"*64,"kind":"purchase","gems":9,"at":(NOW+timedelta(minutes=2)).isoformat()}]),NOW+timedelta(minutes=3))
-    assert r["lifetimeEarnedUsd"] == .063
+    assert r["lifetimeEarnedUsd"] == .081
     r=merge_observation("pokeidle",r,{"username":"A","gems":0},NOW+timedelta(minutes=4))
     assert r["accounts"]["a"]["rareItems"][0]["quantity"] == 4
-    assert r["lifetimeEarnedUsd"] == .063
+    assert r["lifetimeEarnedUsd"] == .081
 
 def test_pc_groups_and_new_drop_notifications():
     initial = {"username":"Cloud1","gems":3,"pcName":"Oregon","rareItemsSeen":True,
@@ -168,7 +168,7 @@ def test_key_fragment_quote_and_existing_drop_correction():
     p["rareItems"][0]["averageGemPrice"] = 150
     r = merge_observation("pokeidle",r,p,datetime.fromisoformat(at)+timedelta(minutes=3))
     assert r["accounts"]["cloud98"]["rareItems"][0]["averageGemPrice"] == 150
-    assert r["lifetimeEarnedUsd"] == 2.574
+    assert r["lifetimeEarnedUsd"] == 2.7
 
 
 def test_shared_rare_item_quote_backfills_and_persists_across_accounts():
@@ -189,12 +189,12 @@ def test_shared_rare_item_quote_backfills_and_persists_across_accounts():
     assert r["lifetimeEarnedUsd"] == .837
     r = merge_observation("pokeidle",r,payload("B",1,100),NOW+timedelta(minutes=4))
     assert r["accounts"]["a"]["rareItems"][0]["averageGemPrice"] == 100
-    assert r["lifetimeEarnedUsd"] == .837
+    assert r["lifetimeEarnedUsd"] == .9
     r = merge_observation("pokeidle",r,payload("A",0,None),NOW+timedelta(minutes=5))
     r = merge_observation("pokeidle",r,payload("B",0,None),NOW+timedelta(minutes=6))
     r = merge_observation("pokeidle",r,payload("A",1,None),NOW+timedelta(minutes=7))
     assert r["accounts"]["a"]["rareItems"][0]["averageGemPrice"] == 100
-    assert r["lifetimeEarnedUsd"] == 1.737
+    assert r["lifetimeEarnedUsd"] == 1.8
 
 
 def test_sacrifice_bone_reference_price_backfills_recorded_drop():
@@ -214,4 +214,51 @@ def test_sacrifice_bone_reference_price_backfills_recorded_drop():
          "rareItems":[{"itemId":"i70018","name":"Sacrifice Bone","quantity":2,"averageGemPrice":6}]}
     r = merge_observation("pokeidle",r,p,datetime.fromisoformat(at)+timedelta(minutes=10))
     assert r["rareItemQuotes"]["i70018"]["gems"] == 6
-    assert r["lifetimeEarnedUsd"] == .099
+    assert r["lifetimeEarnedUsd"] == .108
+
+
+
+def test_current_market_reprices_cross_account_today_only_at_pacific_midnight():
+    before = datetime(2026,12,31,7,40,tzinfo=timezone.utc) # Dec 30, 11:40 PM PT
+    def inventory(user, quantity):
+        return {"username":user,"gems":0,"rareItemsSeen":True,"rareItemsPartial":True,
+                "rareItems":[{"itemId":"i70000","name":"Boss Token","quantity":quantity}]}
+    def price(gems, at):
+        return {"username":"Poki","rareItemsPartial":True,"heartbeat":True,
+                "rareMarketQuotes":[{"itemId":"i70000","name":"Boss Token","gems":gems,"at":at.isoformat()}]}
+    first = before - timedelta(days=1)
+    r = merge_observation("pokeidle",{},inventory("Cloud98",0),first)
+    r = merge_observation("pokeidle",r,price(7,first+timedelta(minutes=1)),first+timedelta(minutes=1))
+    r = merge_observation("pokeidle",r,inventory("Cloud98",1),first+timedelta(minutes=2))
+    r = merge_observation("pokeidle",r,inventory("Cloud98",3),before)
+    r = merge_observation("pokeidle",r,price(8,before+timedelta(minutes=1)),before+timedelta(minutes=1))
+    assert r["dropDailyUsd"] == {"2026-12-29":.063,"2026-12-30":.144}
+    assert r["earnedDailyUsd"] == r["dropDailyUsd"]
+    assert r["accounts"]["cloud98"]["rareItems"][0]["averageGemPrice"] == 8
+    # Consumption preserves gross earnings; a later quote still revalues today's drops.
+    r = merge_observation("pokeidle",r,inventory("Cloud98",0),before+timedelta(minutes=2))
+    r = merge_observation("pokeidle",r,price(6,before+timedelta(minutes=3)),before+timedelta(minutes=3))
+    assert r["earnedDailyUsd"] == {"2026-12-29":.063,"2026-12-30":.108}
+    assert r["netDailyUsd"] == r["earnedDailyUsd"]
+    after = before+timedelta(minutes=21) # Dec 31, 12:01 AM PT
+    # A delayed pre-midnight price must not reprice the now-closed day.
+    late = before+timedelta(minutes=19)
+    r = merge_observation("pokeidle",r,price(12,late),late,valuation_at=after)
+    assert r["earnedDailyUsd"] == {"2026-12-29":.063,"2026-12-30":.108}
+    r = merge_observation("pokeidle",r,inventory("Cloud98",1),after+timedelta(minutes=1))
+    r = merge_observation("pokeidle",r,price(10,after+timedelta(minutes=2)),after+timedelta(minutes=2))
+    assert r["earnedDailyUsd"] == {"2026-12-29":.063,"2026-12-30":.108,"2026-12-31":.09}
+
+def test_today_reprices_unsold_portion_and_preserves_settlement_and_old_unpriced_drop():
+    from backend.reward_tracker import _share_rare_quotes
+    at=NOW
+    lot={"itemId":"i70000","date":"2026-12-26","quantity":3,"held":2,
+         "unitGems":7,"sold":1,"settledGems":10}
+    prior={"rareDropLots":[lot], "rareItems":[{"itemId":"i70000","quantity":3}],
+        "dropNotifications":[{"itemId":"i70000","date":"2026-12-25","quantity":1,
+            "at":"2026-12-25T20:00:00+00:00","unitGems":None,"source":"estimated-inventory-increase"}]}
+    r=_share_rare_quotes({"a":prior},{"i70000":{"gems":8}},at)["a"]
+    assert r["earnedDailyUsd"] == {"2026-12-26":.234}
+    assert r["rareDropLots"][0]["settledGems"] == 10
+    assert r["dropNotifications"][0]["unitGems"] is None
+    assert lot["unitGems"] == 7

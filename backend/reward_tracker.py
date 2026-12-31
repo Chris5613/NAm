@@ -440,14 +440,25 @@ def _merge_market_quotes(quotes, accounts, rows, observed):
                 pass
         quotes[key] = quote_with_price_change(prior, {"gems":gems, "at":at.isoformat(), "name":name, "source":"Game market average"})
 
-def _share_rare_quotes(accounts, quotes):
-    """Revalue inventory, and only backfill still-held recorded unpriced drops."""
+def _share_rare_quotes(accounts, quotes, observed, *, reference_backfill=False):
+    """Revalue holdings and today's unsettled drop income, never past price accruals."""
+    day = observed.astimezone(PACIFIC).date().isoformat()
     updated = {}
     for identity, prior in accounts.items():
         account = deepcopy(prior)
         lots = account.get("rareDropLots", [])
         notifications = account.get("dropNotifications", [])
         changed_income = False
+        # The gross value of all unsold drops earned today follows the market,
+        # even if an item was consumed. Sold portions retain actual settlement.
+        # Earlier acquisition dates retain their stored unit price.
+        for lot in lots:
+            if lot.get("date") != day or lot["quantity"] <= lot.get("sold", 0):
+                continue
+            quote = quotes.get(lot["itemId"])
+            if quote is not None and lot["unitGems"] != quote["gems"]:
+                lot["unitGems"] = quote["gems"]
+                changed_income = True
         for item in account.get("rareItems", []):
             key = item["itemId"]
             quote = quotes.get(key)
@@ -456,6 +467,13 @@ def _share_rare_quotes(accounts, quotes):
             item["averageGemPrice"] = quote["gems"]
             pending = [e for e in notifications if e.get("itemId") == key
                        and e.get("unitGems") is None
+                       and (e.get("date") == day or (
+                           # Preserve the existing explicitly documented Dec 29
+                           # Sacrifice Bone correction, not a live market reprice.
+                           reference_backfill and identity == "cloud96"
+                           and key == "i70018"
+                           and e.get("at") == "2026-12-29T13:42:31.251000+00:00"
+                           and quote.get("at") == "2026-12-29T13:45:48+00:00"))
                        and e.get("source") == "estimated-inventory-increase"
                        and not any(l["itemId"] == key and l.get("detectedAt") == e["at"] for l in lots)]
             spare = item["quantity"] - sum(l["held"] for l in lots if l["itemId"] == key)
@@ -481,7 +499,7 @@ def _share_rare_quotes(accounts, quotes):
     return updated
 
 
-def apply_confirmed_pokeidle_drop(tracker, user_id):
+def apply_confirmed_pokeidle_drop(tracker, user_id, observed=None):
     tracker = _apply_confirmed_key_fragment(tracker, user_id)
     if not isinstance(tracker, dict) or not isinstance(tracker.get("accounts"), dict):
         return tracker
@@ -493,7 +511,8 @@ def apply_confirmed_pokeidle_drop(tracker, user_id):
         quotes["i70018"] = {"gems":5, "at":"2026-12-29T13:45:48+00:00"}
     if not quotes:
         return tracker
-    return _aggregate_accounts(_share_rare_quotes(accounts, quotes), quotes)
+    return _aggregate_accounts(_share_rare_quotes(
+        accounts, quotes, observed or datetime.now(PACIFIC), reference_backfill=user_id == 1), quotes)
 
 
 def _aggregate_accounts(accounts, quotes=None):
@@ -522,7 +541,7 @@ def _aggregate_accounts(accounts, quotes=None):
     return result
 
 
-def merge_observation(provider, previous, payload, observed):
+def merge_observation(provider, previous, payload, observed, *, valuation_at=None):
     previous = previous if isinstance(previous, dict) else {}
     if provider != "pokeidle":
         return _merge_single_observation(provider, previous, payload, observed)
@@ -605,7 +624,7 @@ def merge_observation(provider, previous, payload, observed):
         account["rareItemsSeenAt"] = observed.isoformat()
     _apply_drop_income(account)
     accounts[identity] = account
-    return _aggregate_accounts(_share_rare_quotes(accounts, quotes), quotes)
+    return _aggregate_accounts(_share_rare_quotes(accounts, quotes, valuation_at or observed), quotes)
 
 
 def overlay_pokeidle_income(history, tracker, current_month):
