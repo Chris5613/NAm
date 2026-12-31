@@ -23,6 +23,7 @@ from .financial_balance_rows import archive_month_end_assets
 from .financial_core import maybe_number
 from .legacy_income_reconciliation import confirmed_november_sources
 from .private_accounting import private_accounting_profile
+from .pokeidle_public_market import poll_public_market
 from .routers.project_tracking import RABID_EARNINGS_PREFIX, refresh_rabid_earnings
 
 _scheduler_task: asyncio.Task | None = None
@@ -33,8 +34,10 @@ _last_daily_attempt: datetime | None = None
 _last_project_day: str | None = None
 _last_catchup_check: str | None = None
 _last_yield_poll: datetime | None = None
+_last_market_poll: datetime | None = None
 _last_month_reconcile: datetime | None = None
 YIELD_SYNC_INTERVAL = timedelta(minutes=5)
+MARKET_SCAN_INTERVAL = timedelta(hours=1)
 MONTH_RECONCILE_INTERVAL = timedelta(minutes=5)
 PACIFIC = ZoneInfo("America/Los_Angeles")
 log = logging.getLogger(__name__)
@@ -419,7 +422,7 @@ async def poll_neb_payouts(day: str) -> None:
 
 
 async def scheduler_loop() -> None:
-    global _last_daily_key, _last_daily_attempt, _last_project_day, _last_catchup_check, _last_yield_poll, _last_month_reconcile, _leader
+    global _last_daily_key, _last_daily_attempt, _last_project_day, _last_catchup_check, _last_yield_poll, _last_market_poll, _last_month_reconcile, _leader
     connection = None
     try:
         while True:
@@ -484,6 +487,13 @@ async def scheduler_loop() -> None:
                     await poll_neb_payouts(day)
                 except Exception:
                     log.exception("NEB payout polling failed; will retry")
+            # Read public price data only. One request cycle per hour for all accounts.
+            if _last_market_poll is None or now - _last_market_poll >= MARKET_SCAN_INTERVAL:
+                _last_market_poll = now
+                try:
+                    await asyncio.to_thread(poll_public_market)
+                except Exception:
+                    log.exception("Public market scanner failed; preserving prior prices")
             # Repair snapshots even with no browser connected. This only
             # corrects four authoritative provider rows and is idempotent.
             if (_last_month_reconcile is None or
@@ -520,3 +530,4 @@ def stop_scheduler() -> None:
     if _scheduler_task and not _scheduler_task.done():
         _scheduler_task.cancel()
     _scheduler_task = None
+
