@@ -15,6 +15,7 @@ ALLOWED_ACCOUNTS = frozenset((
     "platform:bixberry", "platform:unetwork", "defi", "equipment", "accDep", "payable",
     "equity", "revenue", "dividendRevenue", "gainDisposal", "electric",
     "expense", "suppliesExpense", "depreciation", "fees",
+    "investments", "drawings", "interestRevenue", "internetExpense", "lossDisposal",
 ))
 
 

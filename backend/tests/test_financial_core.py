@@ -3,7 +3,7 @@ import unittest
 from backend.financial_core import (
     compute_profit, classify_cash_flows, split_revenue, equipment_schedule,
     calculate_net_worth, sum_business_rows, evaluate_statement, activity,
-    build_statement_rows, auto_income_journal, debit_for_income,
+    build_statement_rows, auto_income_journal, debit_for_income, trial_balance,
 )
 
 
@@ -29,6 +29,40 @@ class FinancialCoreTests(unittest.TestCase):
         unknown = auto_income_journal(month, {"total": 1, "sources": {"Unknown": 1}},
                                       [], month)
         self.assertEqual(unknown["pendingReviewTotal"], 1)
+
+    def test_new_chart_accounts_affect_correct_statements(self):
+        def entry(debit, credit, amount):
+            return {"lines": [{"account": debit, "debit": amount},
+                              {"account": credit, "credit": amount}]}
+        ledger = [entry("cash", "interestRevenue", 50),
+                  entry("internetExpense", "cash", 10),
+                  entry("drawings", "cash", 5),
+                  entry("lossDisposal", "equipment:old", 3),
+                  entry("suppliesExpense", "cash", 2),
+                  entry("expense", "cash", 4)]
+        profit = compute_profit(ledger, None)
+        self.assertEqual(profit["revenue"], 50)
+        self.assertEqual(profit["operating"], 16)
+        self.assertEqual(profit["internet"], 10)
+        self.assertEqual(profit["disposalLoss"], 3)
+        self.assertEqual(profit["profit"], 31)
+        self.assertEqual(split_revenue(ledger)["interest"], 50)
+        self.assertEqual(classify_cash_flows(ledger)["totals"]["financing"], -5)
+        accounts = [{"id": key} for key in ("cash", "interestRevenue", "internetExpense",
+                     "drawings", "lossDisposal", "equipment:old", "expense", "suppliesExpense")]
+        trial = trial_balance(accounts, ledger)
+        self.assertTrue(trial["balanced"])
+        self.assertEqual(next(r["debit"] for r in trial["rows"] if r["id"] == "expense"), 6)
+        self.assertFalse(any(r["id"] == "suppliesExpense" for r in trial["rows"]))
+        self.assertEqual(ledger[4]["lines"][0]["account"], "suppliesExpense")
+
+    def test_interest_manual_post_does_not_duplicate_synced_income(self):
+        month = "2026-12"
+        manual = [{"date": "2026-12-31", "description": "Loopscale interest",
+                   "lines": [{"account": "defi", "debit": 5},
+                             {"account": "interestRevenue", "credit": 5}]}]
+        result = auto_income_journal(month, {"total": 5, "sources": {"Loopscale": 5}}, manual, month)
+        self.assertEqual(result["entries"], [])
 
     def test_general_investment_is_cash_outflow_not_expense(self):
         entry = {"lines": [{"account": "investments", "debit": 105},

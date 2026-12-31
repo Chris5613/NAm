@@ -74,7 +74,10 @@ export function ledgerAccountsForBalanceRows(chart, rows, labels = {}, journal =
       (row.id === "project:bixberry" ? "platform:bixberry" : null);
     const id = row.category === "equipment" ? "equipment:" + row.id :
       existing || `balance:${type}:${row.id}`;
-    result.set(id, { id, name: balanceDisplayName(row, labels), type: result.get(id)?.type || type });
+    const prior = result.get(id);
+    const platform = id.startsWith("platform:") || (id.startsWith("balance:asset:project:") && prior);
+    const name = labels[balanceAliasKey(row)] || (platform ? prior?.name : null) || balanceDisplayName(row, labels);
+    result.set(id, { id, name, type: prior?.type || type });
   }
   // A posted account still needs to appear in the Trial Balance and remain
   // editable after its source row disappears from the selected month.

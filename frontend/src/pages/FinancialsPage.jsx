@@ -1,3 +1,4 @@
+import LedgerAccountPicker from "@/components/LedgerAccountPicker";
 import { useBackendIncomeHistory } from "@/hooks/useBackendIncomeHistory";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Coins, GripVertical, Pencil, Plus, Trash2, TrendingUp, Wallet, X } from "lucide-react";
@@ -51,42 +52,37 @@ const categories = [
 const accounts = [
   { id: "cash", name: "Cash", type: "asset" },
   { id: "luloCash", name: "Lulo Yield Savings", type: "asset" },
-  { id: "brokerage", name: "Investments – Brokerage", type: "asset" },
+  { id: "brokerage", name: "Brokerage Investments", type: "asset" },
   { id: "crypto", name: "Cryptocurrency", type: "asset" },
-  { id: "platform", name: "Other Platform Receivables", type: "asset" },
-  { id: "platform:kryptex", name: "Kryptex Receivables", type: "asset" },
-  { id: "platform:rollercoin", name: "RollerCoin Receivables", type: "asset" },
-  { id: "platform:salad", name: "Salad Receivables", type: "asset" },
-  { id: "platform:bixberry", name: "Bixberry Receivables", type: "asset" },
-  { id: "platform:unetwork", name: "Unetwork Receivables", type: "asset" },
-  { id: "defi", name: "Investments – DeFi", type: "asset" },
+  { id: "platform", name: "Platform Receivables", type: "asset" },
+  { id: "platform:kryptex", name: "Kryptex", type: "asset" },
+  { id: "platform:rollercoin", name: "RollerCoin", type: "asset" },
+  { id: "platform:salad", name: "Salad", type: "asset" },
+  { id: "platform:bixberry", name: "Bixberry", type: "asset" },
+  { id: "platform:unetwork", name: "Unetwork", type: "asset" },
+  { id: "defi", name: "DeFi Investments", type: "asset" },
   { id: "investments", name: "Investments", type: "asset" },
   { id: "balance:asset:project:pokeidle", name: "PokeIdle", type: "asset" },
+  { id: "balance:asset:project:honeygain", name: "Honeygain", type: "asset" },
+  { id: "balance:asset:project:acurast", name: "Acurast", type: "asset" },
+  { id: "balance:asset:project:minocraft", name: "Minocraft", type: "asset" },
   { id: "equipment", name: "Equipment", type: "asset" },
   { id: "accDep", name: "Accumulated Depreciation", type: "contra" },
   { id: "payable", name: "Accounts Payable", type: "liability" },
   { id: "equity", name: "Owner's Equity", type: "equity" },
+  { id: "drawings", name: "Owner's Drawings", type: "equity" },
   { id: "revenue", name: "Revenue", type: "revenue" },
   { id: "dividendRevenue", name: "Dividend Income", type: "revenue" },
-  { id: "gainDisposal", name: "Gain on Disposal of Equipment", type: "revenue" },
+  { id: "interestRevenue", name: "Interest Income", type: "revenue" },
+  { id: "gainDisposal", name: "Gain on Asset Disposal", type: "revenue" },
   { id: "electric", name: "Electricity Expense", type: "expense" },
   { id: "expense", name: "Operating Expense", type: "expense" },
-  { id: "suppliesExpense", name: "Supplies Expense", type: "expense" },
+  { id: "suppliesExpense", name: "Operating Expense (legacy supplies)", type: "expense" },
+  { id: "internetExpense", name: "Internet & Subscription Expense", type: "expense" },
+  { id: "lossDisposal", name: "Loss on Asset Disposal", type: "expense" },
   { id: "depreciation", name: "Depreciation Expense", type: "expense" },
-  { id: "fees", name: "Transaction Fee Expense", type: "expense" },
+  { id: "fees", name: "Transaction Fees", type: "expense" },
 ];
-const accountGroups = [
-  ["asset", "Assets"], ["contra", "Contra Assets"], ["liability", "Liabilities"],
-  ["equity", "Equity"], ["revenue", "Revenue & Gains"], ["expense", "Expenses"],
-];
-function LedgerAccountOptions({ list }) {
-  return accountGroups.map(([type,label]) => {
-    const group = list.filter(account => account.type === type);
-    return group.length ? <optgroup key={type} label={label}>
-      {group.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
-    </optgroup> : null;
-  });
-}
 function readJson(key, fallback) {
   try { const value = JSON.parse(remoteStorage.getItem(key) || "null"); return value ?? fallback; }
   catch { return fallback; }
@@ -289,11 +285,13 @@ export default function FinancialsPage() {
     depreciation: 0, expenses: 0, profit: 0,
   };
   const incomeKnown = Number.isFinite(syncedIncomeJournal.syncedTotal) ||
-    ledgerEntries.some(entry=>["revenue","dividendRevenue"].some(account=>journalActivity(entry,account)<0));
+    ledgerEntries.some(entry=>["revenue","dividendRevenue","interestRevenue"].some(account=>journalActivity(entry,account)<0));
   const pnlRevenue = closeSnapshot ? closeSnapshot.revenue : incomeKnown ? report.revenue : null;
   const expenses = closeSnapshot ? closeSnapshot.expenses : report.expenses;
   const operatingExpense = closeSnapshot ? Math.max(0,moneyRound(expenses-report.fees-autoPower)) : report.operating;
   const feeExpense = report.fees;
+  const internetExpense = Number(report.internet || 0);
+  const disposalLoss = Number(report.disposalLoss || 0);
   // Present the existing combined revenue as separately posted income streams.
   // Any frozen historical total not explained by the posted lines is shown
   // explicitly rather than being assigned to mining or dividends incorrectly.
@@ -305,9 +303,9 @@ export default function FinancialsPage() {
   // to mining or yield without evidence.
   const otherRecognizedRevenue = pnlRevenue === null ? null :
     moneyRound((revenueSources.unclassified || 0)+pnlRevenue-report.revenue);
-  const operatingExpenseWithoutPower = Math.max(0,moneyRound(operatingExpense-autoPower));
+  const operatingExpenseWithoutPower = Math.max(0,moneyRound(operatingExpense-autoPower-internetExpense));
   const fixedDep = closeSnapshot ? closeSnapshot.fixedDep : report.depreciation;
-  const totalStatementExpenses = moneyRound(operatingExpenseWithoutPower+autoPower+feeExpense+fixedDep);
+  const totalStatementExpenses = moneyRound(operatingExpenseWithoutPower+autoPower+internetExpense+feeExpense+fixedDep);
 
   // Open-month profit comes from the backend; archived monthly closings remain frozen.
   const pnlProfit = closeSnapshot ? closeSnapshot.pnlProfit :
@@ -853,6 +851,7 @@ export default function FinancialsPage() {
               {Number(revenueSources.networkSharing) > 0 && <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">Network Sharing Revenue</td><td className="py-2.5 text-right tabular-nums">{money(revenueSources.networkSharing)}</td></tr>}
               <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">Yield Revenue</td><td className="py-2.5 text-right tabular-nums">{money(yieldIncome)}</td></tr>
               <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("dividendRevenue")}</td><td className="py-2.5 text-right tabular-nums">{money(dividendIncome)}</td></tr>
+              {Number(revenueSources.interest || 0) !== 0 && <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("interestRevenue")}</td><td className="py-2.5 text-right tabular-nums">{money(revenueSources.interest)}</td></tr>}
               {otherRecognizedRevenue !== null && Math.abs(otherRecognizedRevenue) >= .005 && <tr className="border-b border-[#202f3c]">
                 <td className="py-2.5 pl-2">Other / previously recognized revenue</td>
                 <td className="py-2.5 text-right tabular-nums">{money(otherRecognizedRevenue)}</td>
@@ -861,6 +860,7 @@ export default function FinancialsPage() {
               <tr className="bg-[#142333]"><th colSpan={2} className="px-2 py-2 text-left text-xs uppercase tracking-wider text-sky-300">Operating Expenses</th></tr>
               <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("expense")}</td><td className="py-2.5 text-right tabular-nums">{money(operatingExpenseWithoutPower)}</td></tr>
               {autoPower > 0 && <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("electric")} (estimated)</td><td className="py-2.5 text-right tabular-nums">{money(autoPower)}</td></tr>}
+              {internetExpense > 0 && <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("internetExpense")}</td><td className="py-2.5 text-right tabular-nums">{money(internetExpense)}</td></tr>}
               {feeExpense > 0 && <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("fees")}</td><td className="py-2.5 text-right tabular-nums">{money(feeExpense)}</td></tr>}
               <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("depreciation")}</td><td className="py-2.5 text-right tabular-nums">{money(fixedDep)}</td></tr>
               <tr className="border-b border-[#314454] font-semibold"><td className="py-3 pl-2">Total Expenses</td><td className="py-3 text-right tabular-nums">{money(totalStatementExpenses)}</td></tr>
@@ -868,6 +868,7 @@ export default function FinancialsPage() {
                 <tr className="bg-[#142333]"><th colSpan={2} className="px-2 py-2 text-left text-xs uppercase tracking-wider text-sky-300">Other Income</th></tr>
                 <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("gainDisposal")}</td><td className="py-2.5 text-right tabular-nums">{money(report.disposalGain)}</td></tr>
               </>}
+              {disposalLoss !== 0 && <tr className="border-b border-[#202f3c]"><td className="py-2.5 pl-2">{accountNameById("lossDisposal")}</td><td className="py-2.5 text-right tabular-nums">{money(disposalLoss)}</td></tr>}
               <tr className="border-t border-[#3c5d66] font-bold text-emerald-400">
                 <td className="py-3 pl-2">Net Income</td><td className="py-3 text-right tabular-nums">{money(pnlProfit)}</td>
               </tr>
@@ -1058,12 +1059,8 @@ export default function FinancialsPage() {
             <span>Account</span><span>Debit ($)</span><span>Credit ($)</span><span/>
           </div>
           {draft.lines.map((item,index)=><div key={index} className="grid grid-cols-[minmax(0,1fr)_90px_90px_24px] items-center gap-2">
-            <select aria-label={`Account line ${index+1}`} value={item.account}
-              onChange={event=>setDraft(old=>({...old,lines:old.lines.map((row,i)=>i===index?{...row,account:event.target.value}:row)}))}
-              className={field+" min-w-0 px-1"}>
-              <option value="">Select account</option>
-              <LedgerAccountOptions list={availableAccounts}/>
-            </select>
+            <LedgerAccountPicker label={`Account line ${index+1}`} value={item.account} accounts={availableAccounts}
+              onChange={account=>setDraft(old=>({...old,lines:old.lines.map((row,i)=>i===index?{...row,account}:row)}))}/>
             <input aria-label={`Debit line ${index+1}`} type="number" min="0" step="0.01" value={item.debit}
               onChange={event=>setDraft(old=>({...old,lines:old.lines.map((row,i)=>i===index?{...row,debit:event.target.value,credit:""}:row)}))}
               className={field+" min-w-0 px-1"}/>

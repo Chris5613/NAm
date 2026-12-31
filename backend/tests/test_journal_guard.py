@@ -15,6 +15,15 @@ class JournalGuardTests(unittest.TestCase):
             ],
         }
 
+    def test_new_chart_accounts_can_be_posted(self):
+        for account in ("investments", "drawings", "interestRevenue", "internetExpense", "lossDisposal"):
+            entry = {**self.entry, "lines": [
+                {"account": account, "debit": 105, "credit": 0},
+                {"account": "cash", "debit": 0, "credit": 105},
+            ]}
+            with self.subTest(account=account):
+                self.assertEqual(guard_journal_write([], [entry], {}), [entry])
+
     def test_valid_compound_trade_in_is_balanced_at_server(self):
         self.assertEqual(guard_journal_write([], [self.entry], {}), [self.entry])
 

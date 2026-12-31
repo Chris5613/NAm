@@ -67,19 +67,23 @@ def activity(entries, account):
 
 def compute_profit(entries, saved_expenses):
     balances = lambda name: activity(entries, name)
-    revenue = cents(-balances("revenue") - balances("dividendRevenue"))
+    revenue = cents(-balances("revenue") - balances("dividendRevenue") - balances("interestRevenue"))
     gain = cents(-balances("gainDisposal"))
+    loss = cents(balances("lossDisposal"))
+    internet = max(0, balances("internetExpense"))
     fees = max(0, balances("fees"))
-    ordinary = max(0, cents(balances("expense") + balances("suppliesExpense") + balances("electric")))
+    ordinary = max(0, cents(balances("expense") + balances("suppliesExpense") + balances("electric") + balances("internetExpense")))
     depreciation = max(0, balances("depreciation"))
     saved = maybe_number(saved_expenses)
     operating = max(saved or 0, ordinary)
     expenses = cents(operating + fees)
     return {
         "revenue": revenue, "disposalGain": gain,
+        **({"disposalLoss": loss} if loss else {}),
+        **({"internet": internet} if internet else {}),
         "operating": operating, "fees": fees, "depreciation": depreciation,
         "expenses": expenses,
-        "profit": cents(revenue + gain - expenses - depreciation),
+        "profit": cents(revenue + gain - loss - expenses - depreciation),
         "unitemizedExpenseOverlap": saved is not None and ordinary > 0,
         "savedExpenses": saved,
     }
@@ -92,6 +96,9 @@ def split_revenue(entries):
             continue
         revenue = cents(-activity([entry], "revenue"))
         dividends = cents(-activity([entry], "dividendRevenue"))
+        interest = cents(-activity([entry], "interestRevenue"))
+        if interest:
+            result["interest"] = cents(result.get("interest", 0) + interest)
         result["dividends"] = cents(result["dividends"] + dividends)
         if revenue == 0:
             continue
@@ -123,9 +130,9 @@ def classify_cash_flows(entries):
         other = [line["account"] for line in lines if line["account"] != "cash"]
         if any(a in ("equipment", "investments") or a.startswith("equipment:") for a in other):
             category = "investing"
-        elif "equity" in other:
+        elif any(a in ("equity", "drawings") for a in other):
             category = "financing"
-        elif any(a in {"revenue", "dividendRevenue", "expense", "suppliesExpense", "fees", "electric"}
+        elif any(a in {"revenue", "dividendRevenue", "interestRevenue", "expense", "suppliesExpense", "internetExpense", "fees", "electric"}
                  for a in other):
             category = "operating"
         else:
@@ -392,6 +399,8 @@ def trial_balance(accounts, ledger):
     never fixed by inventing an account or a synthetic journal entry.
     """
     accounts = entries_list(accounts)
+    account_ids = {a["id"] for a in accounts if isinstance(a, dict) and isinstance(a.get("id"), str)}
+    merge_supplies = {"expense", "suppliesExpense"} <= account_ids
     ledger = entries_list(ledger)
     rows = []
     seen = set()
@@ -402,7 +411,11 @@ def trial_balance(accounts, ledger):
         if not isinstance(key, str) or not key or key in seen:
             continue
         seen.add(key)
+        if merge_supplies and key == "suppliesExpense":
+            continue
         val = activity(ledger, key)
+        if merge_supplies and key == "expense":
+            val = cents(val + activity(ledger, "suppliesExpense"))
         debit = max(0, val)
         credit = max(0, -val)
         if debit or credit:
@@ -565,7 +578,10 @@ def debit_for_income(source):
             "stocks": "brokerage", "kryptex": "platform:kryptex",
             "rollercoin": "platform:rollercoin", "salad": "platform:salad",
             "unetwork": "platform:unetwork", "bixberry": "platform:bixberry",
-            "pokeidle": "balance:asset:project:pokeidle"}.get(source, "platform")
+            "pokeidle": "balance:asset:project:pokeidle",
+            "honeygain": "balance:asset:project:honeygain",
+            "acurast": "balance:asset:project:acurast",
+            "minocraft": "balance:asset:project:minocraft"}.get(source, "platform")
 
 
 def auto_income_journal(month, income_month, manual_journal,
@@ -615,7 +631,7 @@ def auto_income_journal(month, income_month, manual_journal,
             continue
         amount = cents(sum(line["credit"] - line["debit"] for line in
                            normalize_lines(entry)
-                           if line["account"] in ("revenue", "dividendRevenue")))
+                           if line["account"] in ("revenue", "dividendRevenue", "interestRevenue")))
         if amount > 0:
             manual_revenue.append({**entry, "amount": amount})
     manual_total = cents(sum(row["amount"] for row in manual_revenue))
