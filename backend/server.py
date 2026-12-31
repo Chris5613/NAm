@@ -62,6 +62,7 @@ async def reject_cross_origin_mutations(request: Request, call_next):
                 "/api/project-tracking/bixberry/observe",
                 "/api/project-tracking/reward-tracker/grass/observe",
                 "/api/project-tracking/reward-tracker/pokeidle/observe",
+                "/api/project-tracking/reward-tracker/minocraft/observe",
             }
         ):
             return await call_next(request)
@@ -179,3 +180,4 @@ async def jupiter_fluid_pnl(vault_id: int, position_id: int, _user = Depends(cur
             status_code=503,
             detail=f"Fluid P&L service unavailable: {error}",
         ) from error
+

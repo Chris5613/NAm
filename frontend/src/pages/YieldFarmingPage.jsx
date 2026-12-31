@@ -1,6 +1,7 @@
 import { honeygainCardBalance } from "@/lib/honeygainCardBalance";
 import RabidMiningCard from "@/components/RabidMiningCard";
 import { nebBalanceUsd, useRabidMining } from "@/hooks/useRabidMining";
+import MinocraftCard from "@/components/MinocraftCard";
 import BixberryCard from "@/components/BixberryCard";
 import AcurastCard from "@/components/AcurastCard";
 import { useRollerCoinExtension } from "../hooks/useRollerCoinExtension";
@@ -77,7 +78,7 @@ import {
 
 const RENTALS_JOURNAL_KEY = "financials_journal_v1";
 const PROGRAM_CARD_NAMES = {
-  acurast: "Acurast", bixberry: "Bixberry", kryptex: "Kryptex", neb: "Neb",
+  minocraft: "Minocraft", acurast: "Acurast", bixberry: "Bixberry", kryptex: "Kryptex", neb: "Neb",
   rentals: "Rentals", rollercoin: "RollerCoin", salad: "Salad", unetwork: "Unetwork",
 };
 const SALAD_TOP_UP_PREFIX = "journal:saladcloud-top-up:";
@@ -904,6 +905,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // the other Passive Income cards. Both remain balance observations only.
   const { data: backendEarnings, error: backendEarningsError } =
     useBackendEarningsDashboard(getTodayKey().slice(0, 7), true);
+  const minocraftTracker = backendEarnings?.projectObservations?.minocraft || null;
   const bixberryTracker = backendEarnings?.projectObservations?.bixberry || null;
   const acurast = backendEarnings?.projectObservations?.acurast || null;
   const honeygainLive = backendEarnings?.projectObservations?.honeygain || null;
@@ -913,6 +915,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       () => {
         const items = [
           { type: "acurast", key: "acurast-project", amount: acurast?.balanceUsd ?? Number.NEGATIVE_INFINITY },
+          { type: "minocraft", key: "minocraft-project", amount: minocraftTracker?.balanceComplete ? Number(minocraftTracker.currentBalance) || 0 : 0 },
           { type: "bixberry", key: "bixberry-project", amount: Number(bixberryTracker?.currentBalance) || 0 },
           ...projectCards.map(
             (
@@ -1000,6 +1003,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   projectCards,
   acurast?.balanceUsd,
   bixberryTracker,
+  minocraftTracker,
   rollerCoinStats,
   saladStats,
   unetworkStats,
@@ -1037,7 +1041,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
             : item.type === "rollercoin" ? "RollerCoin"
             : item.type === "salad" ? "Salad"
             : item.type === "unetwork" ? "Unetwork"
-            : item.type === "kryptex" ? "Kryptex" : item.type === "bixberry" ? "Bixberry" : String(item.key),
+            : item.type === "kryptex" ? "Kryptex" : item.type === "bixberry" ? "Bixberry" : item.type === "minocraft" ? "Minocraft" : String(item.key),
           balanceUsd: Number.isFinite(projectBalance) ? projectBalance : null,
           inactive: inactiveProjectIds.includes(String(item.key)),
           sourceLastSyncedAt: null,
@@ -1049,6 +1053,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
           sourceLastSyncedAt: rollerCoinTracker?.balanceSyncedAt || null,
           balanceSource: rollerCoinTracker?.balanceSource || null,
         };
+        if (item.type === "minocraft") return { ...base, balanceUsd: minocraftTracker?.balanceComplete ? minocraftTracker.currentBalance : null, sourceLastSyncedAt: minocraftTracker?.balanceSyncedAt || null };
         if (item.type === "bixberry") return { ...base, balanceUsd: bixberryTracker?.currentBalance ?? null, sourceLastSyncedAt: bixberryTracker?.lastSyncedAt || null };
         if (item.type === "salad") return {
           ...base, sourceLastSyncedAt: saladTracker?.lastSyncedAt || null,
@@ -1097,7 +1102,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     };
   }, [
     sortedProgramCards, inactiveProjectIds, rollerCoinStats,
-    rollerCoinTracker, saladTracker, unetworkTracker, kryptexTracker, bixberryTracker,
+    rollerCoinTracker, saladTracker, unetworkTracker, kryptexTracker, bixberryTracker, minocraftTracker,
   ]);
 
   // Keep an authenticated, durable server copy of the last known project
@@ -1109,6 +1114,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const liveProjectFeed = sortedProgramCards.map(item => {
     const project = item.project;
     const sourceTimes = {
+      minocraft: minocraftTracker?.balanceSyncedAt,
       bixberry: bixberryTracker?.lastSyncedAt,
       rollercoin: rollerCoinTracker?.balanceSyncedAt,
       salad: saladTracker?.lastSyncedAt,
@@ -1129,6 +1135,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
       requiresLiveSync: item.type !== "project" ||
         Boolean(project?.lastSyncedAt || project?.last_synced_at),
     };
+    if (item.type === "minocraft") return { ...base, name: "Minocraft", balanceUsd: minocraftTracker?.balanceComplete ? minocraftTracker.currentBalance : null };
     if (item.type === "rollercoin") {
       return { ...base,
         balanceTrx: Number(rollerCoinStats?.currentTrxBalance) || 0,
@@ -2406,6 +2413,7 @@ if (item.type === "rentals") return (
     onLogoChange={value => setProjectLogo("rentals-project", value)}
   />
 );
+if (item.type === "minocraft") return <MinocraftCard key={item.key} tracker={minocraftTracker} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} todayUsd={displayDailySourceTotals.Minocraft} onDeactivate={() => deactivateProject(item.key)} />;
 if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} onDeactivate={() => deactivateProject(item.key)} />;
 if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} onDeactivate={() => deactivateProject(item.key)} />;
 
@@ -2879,4 +2887,5 @@ if (
 
   );
 }
+
 

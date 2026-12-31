@@ -11,6 +11,7 @@ PROVIDER_TRACKERS = {
     "kryptex-project": "project_income_kryptex_tracker_v1",
     "salad-project": "project_income_salad_tracker_v1",
     "bixberry-project": "project_income_bixberry_tracker_v1",
+    "minocraft-project": "minocraft_tracker_observation_v1",
     "unetwork-project": "project_income_unetwork_tracker_v1",
     "rollercoin-project": "project_income_rollercoin_tracker_v2",
 }
@@ -40,7 +41,13 @@ def from_tracker(item, trackers):
     if not isinstance(tracker, dict):
         return None
 
-    if project_id == "rollercoin-project":
+    if project_id == "minocraft-project":
+        if not tracker.get("balanceComplete") or tracker.get("currentBalance") is None or not tracker.get("balanceSyncedAt"):
+            return None
+        derived = {"balanceUsd": tracker["currentBalance"], "sourceLastSyncedAt": tracker["balanceSyncedAt"],
+                   "assetBalances": [{"symbol": coin, "amount": qty, "balanceUsd": qty * tracker.get("prices", {}).get(coin, 0)}
+                                     for coin, qty in tracker.get("balances", {}).items() if coin != "MINO"]}
+    elif project_id == "rollercoin-project":
         values = wallet_values(tracker)
         synced_at = max((row["syncedAt"] for row in values.values() if row["syncedAt"]), default=None)
         if not values or not synced_at:
@@ -66,3 +73,4 @@ def from_tracker(item, trackers):
         "requiresLiveSync": True,
         "balanceSource": "backend-provider-tracker",
     }
+

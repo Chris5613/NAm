@@ -541,7 +541,7 @@ def evaluate_statement(data):
 
 
 SOURCE_KEYS = ("lulo", "loopscale", "stocks", "kryptex", "rollercoin",
-               "salad", "unetwork", "bixberry", "rentals", "neb", "honeygain", "acurast")
+               "salad", "unetwork", "bixberry", "rentals", "neb", "honeygain", "acurast", "minocraft")
 
 
 def source_key(raw):
@@ -550,7 +550,7 @@ def source_key(raw):
         return "rollercoin"
     if re.search(r"unity\s*network|unitynetwork|unetwork", value):
         return "unetwork"
-    for key in ("kryptex", "loopscale", "lulo", "salad", "bixberry", "rentals", "neb", "honeygain", "acurast"):
+    for key in ("kryptex", "loopscale", "lulo", "salad", "bixberry", "rentals", "neb", "honeygain", "acurast", "minocraft"):
         if re.search(r"\b" + key + r"\b", value):
             return key
     if re.search(r"stocks|dividend|\bvoo\b|\bvti\b", value):
@@ -759,3 +759,4 @@ def project_break_even(positions, stats, saved_payback, quick_cache=None):
         "recoveredCount": sum(row["earned"] >= row["spent"] for row in valid),
         "overallPercent": total_earned / total_spent * 100 if total_spent > 0 else 0.,
     }
+

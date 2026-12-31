@@ -21,6 +21,7 @@ TRACKERS = {
     "Salad": "project_income_salad_tracker_v1",
     "Bixberry": "project_income_bixberry_tracker_v1",
     "PokeIdle": "pokeidle_tracker_observation_v1",
+    "Minocraft": "minocraft_tracker_observation_v1",
     "Loopscale": "yield_backend_loopscale_pnl_ledger_v1",
 }
 
@@ -151,6 +152,13 @@ def provider_entries(day, server_record, trackers, *, rabid_earned_usd=None, acu
         # Do not interpret a browser wallet balance delta as income.
         sources.pop("PokeIdle", None)
         provenance.pop("PokeIdle", None)
+
+    mino_daily = mapping(mapping(trackers.get("Minocraft")).get("earnedDailyUsd"))
+    if day in mino_daily:
+        overwrite("Minocraft", mino_daily[day], "dated-minocraft-mining-credit")
+    else:
+        sources.pop("Minocraft", None)
+        provenance.pop("Minocraft", None)
 
     provisional = sorted(
         name for name, source in provenance.items()
@@ -356,3 +364,4 @@ def compare_monthly_snapshot(dashboard, snapshot):
         "locked": snapshot.get("locked") is True,
         "source": "yield_monthly_snapshots_v1",
     }
+

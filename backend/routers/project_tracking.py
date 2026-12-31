@@ -39,6 +39,7 @@ from ..bitcoin_valuation import wallet_evidence, combine_crypto_valuation
 from ..provider_stats import current_keys, provider_stats, rollercoin_stats
 from ..provider_monthly_income import monthly_provider_income
 from ..reward_tracker import overlay_pokeidle_income, apply_confirmed_pokeidle_drop
+from ..minocraft import KEY as MINOCRAFT_KEY, merge_minocraft, overlay_income as overlay_minocraft_income
 from ..rollercoin_gap_allocation import corrected_rollercoin_day
 from ..rollercoin_wallet_observations import observe_wallet, TRACKER as ROLLERCOIN_TRACKER_KEY
 from .resources import lock_setting_key
@@ -1168,6 +1169,7 @@ async def earnings_dashboard(
         "honeygain": honeygain_observation,
         "grass": setting(db, user.id, "grass_tracker_observation_v2"),
         "pokeidle": setting(db, user.id, "pokeidle_tracker_observation_v1"),
+        "minocraft": setting(db, user.id, MINOCRAFT_KEY),
     }
     monthly_snapshots = setting(db, user.id, "yield_monthly_snapshots_v1")
     if isinstance(monthly_snapshots, dict):
@@ -1214,6 +1216,7 @@ async def earnings_dashboard(
         history = chart_history_with_booked_months(
             history, normalized, today.strftime("%Y-%m"))
     history = overlay_pokeidle_income(history, trackers.get("PokeIdle"), today.strftime("%Y-%m"))
+    history = overlay_minocraft_income(history, trackers.get("Minocraft"), today.strftime("%Y-%m"))
     # Match RollerCoin's lifetime-earned number on Project Break Even. The
     # difference is the old undated TRX rewards baseline, NOT another monthly
     # earning or a new ledger entry. All Years displays it as one RollerCoin
@@ -1609,6 +1612,7 @@ async def source_owned_income_history(
     tracker_keys = {
         "bixberry": BIXBERRY_KEY,
         "pokeidle": "pokeidle_tracker_observation_v1",
+        "minocraft": MINOCRAFT_KEY,
         "salad": "project_income_salad_tracker_v1",
         "unetwork": "project_income_unetwork_tracker_v1",
         "kryptex": "project_income_kryptex_tracker_v1",
@@ -1664,6 +1668,7 @@ async def source_owned_income_history(
         provider_daily={"unetwork": trackers.get("unetwork", {}).get("daily", {})},
     )
     result = overlay_pokeidle_income(result, trackers.get("pokeidle"), month)
+    result = overlay_minocraft_income(result, trackers.get("minocraft"), month)
     return {**result, "calculatedAt": datetime.now(timezone.utc).isoformat()}
 
 
@@ -2014,7 +2019,7 @@ def receive_bixberry(payload: dict, authorization: str = Header(default=""), db:
     return {"accepted": True, "lastSyncedAt": next_tracker.get("lastSyncedAt")}
 
 
-REWARD_TRACKER_KEYS = {"grass": "grass_tracker_observation_v2", "pokeidle": "pokeidle_tracker_observation_v1"}
+REWARD_TRACKER_KEYS = {"grass": "grass_tracker_observation_v2", "pokeidle": "pokeidle_tracker_observation_v1", "minocraft": MINOCRAFT_KEY}
 
 def reward_tracker_key(provider):
     if provider not in REWARD_TRACKER_KEYS:
@@ -2081,12 +2086,31 @@ def receive_reward_tracker(provider: str, payload: dict, authorization: str = He
     if at is None or at > now + timedelta(seconds=30) or at < now - timedelta(minutes=10):
         raise HTTPException(422, "Observation must be recent")
     try:
-        result = merge_observation(provider, setting(db, uid, key) or {}, payload, at, valuation_at=now)
+        result = (merge_minocraft(setting(db, uid, key) or {}, payload, at) if provider == "minocraft" else
+                  merge_observation(provider, setting(db, uid, key) or {}, payload, at, valuation_at=now))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     save_setting(db, uid, key, result)
+    if provider == "minocraft" and result.get("balanceComplete"):
+        feed = setting(db, uid, LATEST_KEY) or {}
+        projects = {str(p["id"]): p for p in feed.get("projects", []) if isinstance(p, dict) and p.get("id")}
+        prior = projects.get("minocraft-project", {})
+        item = from_tracker({"id": "minocraft-project", "name": "Minocraft", "inactive": prior.get("inactive", False)}, {"minocraft-project": result})
+        normalized = validate_item(item, prior, now) if item else None
+        if normalized:
+            projects["minocraft-project"] = normalized
+            for project in projects.values():
+                project["stale"] = is_project_stale(project, now)
+            save_setting(db, uid, LATEST_KEY, {"receivedAt": now.isoformat(), "projects": list(projects.values())})
+            computed = portfolio_summary(list(projects.values()))
+            if computed["complete"]:
+                save_setting(db, uid, "project_income_portfolio_summary_v1", {
+                    "portfolioBalance": computed["totalUsd"], "activePortfolioBalance": computed["activeTotalUsd"],
+                    "activePositions": sum(1 for p in projects.values() if not p.get("inactive")),
+                    "projectCount": computed["projectCount"], "source": "backend-project-feed", "updatedAt": now.isoformat()})
     db.commit()
     return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"]}
+
 
 
 
