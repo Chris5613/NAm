@@ -1594,10 +1594,15 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     ...historicalChartIncome.filter(month => month.monthKey !== datedMonth.month.monthKey),
     datedMonth.month,
   ] : historicalChartIncome;
-  const todayBreakdown = Object.entries({ Kryptex: null, ...displayDailySourceTotals })
+  // An active Minocraft tracker must stay visible even while no dated
+  // mining credit has arrived. The wallet balance alone is not earnings.
+  const minocraftActive = activeProgramCards.some(item => item.type === "minocraft");
+  const todayBreakdown = Object.entries({ Kryptex: null,
+    ...(minocraftActive ? { Minocraft: null } : {}), ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
-      (name === "Kryptex" || Number(amount) !== 0))
-    .map(([name, amount]) => ({ name, amount: amount == null ? null : Number(amount) || 0 }))
+      (name === "Kryptex" || (name === "Minocraft" && minocraftActive) || Number(amount) !== 0))
+    .map(([name, amount]) => ({ name, amount: amount == null ? null : Number(amount) || 0,
+      ...(name === "Minocraft" && amount == null ? {statusLabel: minocraftTracker?.balanceSyncedAt ? "Awaiting earnings" : "Awaiting sync"} : {}) }))
     .sort((a, b) => b.amount - a.amount);
   const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);
   const todayEarningsLabel = visibleEarningsTotal == null ? "—" : formatCurrency(visibleEarningsTotal);
@@ -2380,7 +2385,7 @@ const summary =
                 {todayBreakdownWithHoneygain.map(source => (
                   <div key={source.name} className="flex items-center justify-between gap-3 text-xs">
                     <span className="min-w-0 truncate text-muted-foreground">{source.name}</span>
-                    <span className={`shrink-0 font-semibold tabular-nums ${source.amount == null ? "text-muted-foreground" : source.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}>{source.amount == null ? "Awaiting sync" : source.precision != null ? "$" + source.amount.toFixed(source.precision) : formatCurrency(source.amount)}</span>
+                    <span className={`shrink-0 font-semibold tabular-nums ${source.amount == null ? "text-muted-foreground" : source.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}>{source.amount == null ? (source.statusLabel || "Awaiting sync") : source.precision != null ? "$" + source.amount.toFixed(source.precision) : formatCurrency(source.amount)}</span>
                   </div>
                 ))}
 
