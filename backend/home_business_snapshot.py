@@ -11,6 +11,7 @@ from .financial_core import (
 )
 from .financial_balance_rows import financial_balance_rows, with_journal_equipment
 from .financial_historical_ledger import movement_entries
+from .reward_tracker import BOSS_GEM_AVERAGES, OUTLAND_IDS
 
 def obj(value):
     return value if isinstance(value, dict) else {}
@@ -55,8 +56,32 @@ def current_live_assets(settings, bitcoin_usd, neb_holding=None):
             latest[name] = current
     pokeidle = obj(settings.get("pokeidle_tracker_observation_v1"))
     gems_value = maybe_number(pokeidle.get("balanceUsd"))
-    if pokeidle.get("lastSyncedAt") and gems_value is not None and gems_value >= 0:
-        latest["pokeidle"] = gems_value
+    # Add held rare items at the same recorded market averages as the
+    # PokeIdle inventory page, not the cumulative income ledger.
+    inventory_gems = 0.0
+    inventory_seen = False
+    quotes = obj(pokeidle.get("rareItemQuotes"))
+    for account in obj(pokeidle.get("accounts")).values():
+        account = obj(account)
+        if not account.get("rareItemsSeenAt") or not isinstance(account.get("rareItems"), list):
+            continue
+        inventory_seen = True
+        for item in account["rareItems"]:
+            if not isinstance(item, dict):
+                continue
+            key, name = item.get("itemId"), item.get("name")
+            if key not in OUTLAND_IDS and name not in BOSS_GEM_AVERAGES:
+                continue
+            qty = maybe_number(item.get("quantity"))
+            price = maybe_number(obj(quotes.get(key)).get("gems"))
+            if price is None:
+                price = maybe_number(item.get("averageGemPrice"))
+            if price is None:
+                price = 36 if key == "i70012" else BOSS_GEM_AVERAGES.get(name)
+            if qty is not None and qty > 0 and price is not None and price >= 0:
+                inventory_gems += qty * price
+    if inventory_seen or (pokeidle.get("lastSyncedAt") and gems_value is not None and gems_value >= 0):
+        latest["pokeidle"] = round(max(0, gems_value or 0) + inventory_gems * .009, 6)
     roller = obj(settings.get("project_income_rollercoin_tracker_v2"))
     if any(row["syncedAt"] for row in wallet_values(roller).values()):
         latest["rollercoin"] = total_wallet_value(roller)

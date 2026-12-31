@@ -6,6 +6,7 @@ const norm = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, ""
 export function balanceAccountId(row) {
   const id = String(row?.id || "");
   const key = norm(row?.name);
+  if (id === "ledger:investments") return "investments";
   if (id === "ledger:cash" || ["cash","cashbank","checking","businesscash","bank"].includes(key)) return "cash";
   if (id === "ledger:payable" || ["accountspayable","payable"].includes(key)) return "payable";
   if (key === "btc" || key === "bitcoin" || key === "cryptocurrency") return "crypto";

@@ -399,6 +399,22 @@ def with_journal_equipment(base_rows, journal, month, locked=False, *, as_of=Non
                 # Restore only this month's charge. Carry forward prior depreciation.
                 row["end"] = cents(number(row["end"]) + depreciation)
                 row["depreciation"] = 0
+    # General investments are carried at posted cost, separately from any
+    # provider-reported wallet balances or income. No automatic accrual.
+    investment_entries = [
+        e for e in array(journal) if isinstance(e, dict)
+        and not e.get("automatic")
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e.get("date") or ""))
+        and str(e["date"])[:7] <= month
+    ]
+    if any(activity([e], "investments") != 0 for e in investment_entries):
+        opening = cents(activity([e for e in investment_entries
+                                  if e["date"][:7] < month], "investments"))
+        closing = cents(activity(investment_entries, "investments"))
+        rows = [row for row in rows if row.get("id") != "ledger:investments"]
+        rows.append({"id": "ledger:investments", "name": "Investments",
+                     "category": "defi", "start": opening, "end": closing,
+                     "source": "journal-investments"})
     return rows
 
 

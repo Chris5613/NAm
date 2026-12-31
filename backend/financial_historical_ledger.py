@@ -59,10 +59,12 @@ def resolve_account(value):
         "rollercoin": "platform:rollercoin",
         "rollercoinwallet": "platform:rollercoin", "salad": "platform:salad",
         "bixberry": "platform:bixberry", "unetwork": "platform:unetwork", "unitynetwork": "platform:unetwork",
-        "platform": "platform",
+        "platform": "platform", "investments": "investments",
+        "pokeidle": "balance:asset:project:pokeidle",
     }
     ids = {
         "cash", "crypto", "luloCash", "defi", "brokerage", "platform",
+        "investments", "balance:asset:project:pokeidle",
         "platform:kryptex", "platform:rollercoin", "platform:salad",
         "platform:unetwork", "platform:bixberry",
     }

@@ -21,14 +21,20 @@ class FinancialCoreTests(unittest.TestCase):
             {"account": debit_for_income("pokeidle"), "debit": 10.56, "credit": 0},
             {"account": "revenue", "debit": 0, "credit": 10.56},
         ])
-        self.assertEqual(debit_for_income("pokeidle"), "platform")
+        self.assertEqual(debit_for_income("pokeidle"), "balance:asset:project:pokeidle")
         manual = [{"date": "2026-12-31", "description": "PokeIdle income",
-                   "lines": [{"account": "platform", "debit": 10.56},
+                   "lines": [{"account": "balance:asset:project:pokeidle", "debit": 10.56},
                              {"account": "revenue", "credit": 10.56}]}]
         self.assertEqual(auto_income_journal(month, income, manual, month)["entries"], [])
         unknown = auto_income_journal(month, {"total": 1, "sources": {"Unknown": 1}},
                                       [], month)
         self.assertEqual(unknown["pendingReviewTotal"], 1)
+
+    def test_general_investment_is_cash_outflow_not_expense(self):
+        entry = {"lines": [{"account": "investments", "debit": 105},
+                           {"account": "cash", "credit": 105}]}
+        self.assertEqual(compute_profit([entry], None)["profit"], 0)
+        self.assertEqual(classify_cash_flows([entry])["totals"]["investing"], -105)
 
     def test_compound_and_legacy_entries_have_matching_account_effects(self):
         old = {"id": "old", "debitAccount": "cash", "creditAccount": "revenue",

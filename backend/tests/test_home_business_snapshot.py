@@ -9,6 +9,18 @@ from backend.home_business_snapshot import (
 
 
 class HomeBusinessSnapshotTests(unittest.TestCase):
+    def test_pokeidle_assets_include_remaining_items_and_gems_not_earned_total(self):
+        tracker = {"balanceUsd": 0.9, "lastSyncedAt": "2026-12-31",
+                   "lifetimeEarnedUsd": 50,
+                   "rareItemQuotes": {"i70000": {"gems": 8}},
+                   "accounts": {"a": {"rareItemsSeenAt": "2026-12-31",
+                       "rareItems": [{"itemId": "i70000", "name": "Boss Token",
+                                      "quantity": 10, "averageGemPrice": 7}]}}}
+        settings = {"pokeidle_tracker_observation_v1": tracker}
+        self.assertEqual(current_live_assets(settings, None)["pokeidle"], 1.62)
+        tracker["accounts"]["a"]["rareItems"][0]["quantity"] = 9
+        self.assertEqual(current_live_assets(settings, None)["pokeidle"], 1.548)
+
     def setUp(self):
         self.saved = {
             "monthly_business_changes_v1": {

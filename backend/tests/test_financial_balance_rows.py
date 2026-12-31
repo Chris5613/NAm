@@ -6,6 +6,19 @@ from backend.financial_balance_rows import (
 
 
 class NebOpeningBalanceTests(unittest.TestCase):
+    def test_investments_carry_forward_without_affecting_wallet_assets(self):
+        entry = {"date": "2026-12-31", "lines": [
+            {"account": "investments", "debit": 105},
+            {"account": "cash", "credit": 105}]}
+        wallet = {"id": "project:minocraft", "name": "Minocraft",
+                  "category": "digital", "end": .10}
+        for month, opening in (("2026-12", 0), ("2027-01", 105)):
+            rows = with_journal_equipment([wallet], [entry], month)
+            investment = next(r for r in rows if r["id"] == "ledger:investments")
+            self.assertEqual(investment["start"], opening)
+            self.assertEqual(investment["end"], 105)
+            self.assertEqual(rows[0]["end"], .10)
+
     def test_open_month_values_keep_previous_depreciation_until_month_end(self):
         rows = [
             {"id": "existing", "name": "GPU", "category": "equipment",

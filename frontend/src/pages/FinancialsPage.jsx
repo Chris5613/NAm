@@ -60,6 +60,8 @@ const accounts = [
   { id: "platform:bixberry", name: "Bixberry Receivables", type: "asset" },
   { id: "platform:unetwork", name: "Unetwork Receivables", type: "asset" },
   { id: "defi", name: "Investments – DeFi", type: "asset" },
+  { id: "investments", name: "Investments", type: "asset" },
+  { id: "balance:asset:project:pokeidle", name: "PokeIdle", type: "asset" },
   { id: "equipment", name: "Equipment", type: "asset" },
   { id: "accDep", name: "Accumulated Depreciation", type: "contra" },
   { id: "payable", name: "Accounts Payable", type: "liability" },

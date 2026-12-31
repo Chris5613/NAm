@@ -121,7 +121,7 @@ def classify_cash_flows(entries):
         if abs(cash) < .005:
             continue
         other = [line["account"] for line in lines if line["account"] != "cash"]
-        if any(a == "equipment" or a.startswith("equipment:") for a in other):
+        if any(a in ("equipment", "investments") or a.startswith("equipment:") for a in other):
             category = "investing"
         elif "equity" in other:
             category = "financing"
@@ -565,7 +565,7 @@ def debit_for_income(source):
             "stocks": "brokerage", "kryptex": "platform:kryptex",
             "rollercoin": "platform:rollercoin", "salad": "platform:salad",
             "unetwork": "platform:unetwork", "bixberry": "platform:bixberry",
-            "pokeidle": "platform"}.get(source, "platform")
+            "pokeidle": "balance:asset:project:pokeidle"}.get(source, "platform")
 
 
 def auto_income_journal(month, income_month, manual_journal,
