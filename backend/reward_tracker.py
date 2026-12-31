@@ -377,6 +377,53 @@ def _known_rare_quotes(accounts, stored=None):
     return quotes
 
 
+# Validated price-only observations are independent of inventory quantities.
+OUTLAND_ITEM_NAMES = {"i70000":"Boss Token", "i70011":"Key Fragment", "i70012":"Shiny Stone Fragment", "i70013":"Bicycle Fragment", "i70018":"Sacrifice Bone"}
+
+def _merge_market_quotes(quotes, accounts, rows, observed):
+    if not isinstance(rows, list) or len(rows) > 12:
+        raise ValueError("Invalid rare market quotes")
+    names = dict(OUTLAND_ITEM_NAMES)
+    for account in accounts.values():
+        names.update(account.get("bossItemIdsSeen", {}))
+    for key, quote in quotes.items():
+        if quote.get("name") in BOSS_GEM_AVERAGES and key not in OUTLAND_IDS:
+            names[key] = quote["name"]
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid market quote")
+        key, name = row.get("itemId"), row.get("name")
+        if not isinstance(key, str) or not re.fullmatch(r"i[0-9]{1,12}", key) or key in seen:
+            raise ValueError("Invalid market quote ID")
+        if not isinstance(name, str) or (key in OUTLAND_IDS and name != OUTLAND_ITEM_NAMES[key]) or (key not in OUTLAND_IDS and name not in BOSS_GEM_AVERAGES):
+            raise ValueError("Invalid tracked market quote name")
+        if key in names and names[key] != name or name in names.values() and names.get(key) != name:
+            raise ValueError("Conflicting market quote identity")
+        seen.add(key)
+        names[key] = name
+        gems = numeric(row.get("gems"), "market quote price", 1e12)
+        if gems <= 0:
+            raise ValueError("Market quote must be positive")
+        try:
+            at = datetime.fromisoformat(row["at"])
+            if at.tzinfo is None or at > observed + timedelta(seconds=30) or at < observed - timedelta(days=1):
+                raise ValueError()
+        except (TypeError, ValueError, KeyError):
+            raise ValueError("Invalid market quote time")
+        prior = quotes.get(key)
+        # A stale or duplicate observation must not override a newer price.
+        if prior and prior.get("at"):
+            try:
+                previous_at = datetime.fromisoformat(prior["at"])
+                if previous_at.tzinfo is None:
+                    previous_at = previous_at.replace(tzinfo=at.tzinfo)
+                if previous_at > at:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        quotes[key] = {"gems":gems, "at":at.isoformat(), "name":name, "source":"Game market average"}
+
 def _share_rare_quotes(accounts, quotes):
     """Revalue inventory, and only backfill still-held recorded unpriced drops."""
     updated = {}
@@ -482,6 +529,8 @@ def merge_observation(provider, previous, payload, observed):
     if identity not in accounts and len(accounts) >= 8:
         raise ValueError("Eight PokeIdle accounts already tracked")
     quotes = _known_rare_quotes(accounts, previous.get("rareItemQuotes"))
+    if "rareMarketQuotes" in payload:
+        _merge_market_quotes(quotes, accounts, payload["rareMarketQuotes"], observed)
     prior = accounts.get(identity, {})
     if prior.get("lastSyncedAt") and datetime.fromisoformat(prior["lastSyncedAt"]) >= observed:
         return previous
@@ -520,7 +569,7 @@ def merge_observation(provider, previous, payload, observed):
         for item in inventory:
             price, key = item["averageGemPrice"], item["itemId"]
             if price is not None and (key not in quotes or observed.isoformat() >= quotes[key]["at"]):
-                quotes[key] = {"gems":price, "at":observed.isoformat()}
+                quotes[key] = {**quotes.get(key, {}), "gems":price, "at":observed.isoformat()}
         if payload.get("rareItemsPartial") is True:
             allowed = OUTLAND_IDS | set(account.get("bossItemIdsSeen", {}))
             touched = {row["itemId"] for row in payload["rareItems"]}
