@@ -380,6 +380,22 @@ def _known_rare_quotes(accounts, stored=None):
 # Validated price-only observations are independent of inventory quantities.
 OUTLAND_ITEM_NAMES = {"i70000":"Boss Token", "i70011":"Key Fragment", "i70012":"Shiny Stone Fragment", "i70013":"Bicycle Fragment", "i70018":"Sacrifice Bone"}
 
+def quote_with_price_change(previous, quote):
+    """Keep the previous distinct Gem price across identical refreshes."""
+    result = {k: v for k, v in quote.items() if k not in ("previousGems", "priceChangedAt")}
+    previous = previous if isinstance(previous, dict) else {}
+    old, new = previous.get("gems"), result.get("gems")
+    if type(old) in (int, float) and isfinite(old) and old >= 0 and old != new:
+        result["previousGems"] = old
+        result["priceChangedAt"] = result.get("at")
+    elif old == new:
+        prior_distinct = previous.get("previousGems")
+        if type(prior_distinct) in (int, float) and isfinite(prior_distinct) and prior_distinct >= 0 and prior_distinct != new:
+            result["previousGems"] = prior_distinct
+            result["priceChangedAt"] = previous.get("priceChangedAt")
+    return result
+
+
 def _merge_market_quotes(quotes, accounts, rows, observed):
     if not isinstance(rows, list) or len(rows) > 12:
         raise ValueError("Invalid rare market quotes")
@@ -418,11 +434,11 @@ def _merge_market_quotes(quotes, accounts, rows, observed):
                 previous_at = datetime.fromisoformat(prior["at"])
                 if previous_at.tzinfo is None:
                     previous_at = previous_at.replace(tzinfo=at.tzinfo)
-                if previous_at > at:
+                if previous_at >= at:
                     continue
             except (TypeError, ValueError):
                 pass
-        quotes[key] = {"gems":gems, "at":at.isoformat(), "name":name, "source":"Game market average"}
+        quotes[key] = quote_with_price_change(prior, {"gems":gems, "at":at.isoformat(), "name":name, "source":"Game market average"})
 
 def _share_rare_quotes(accounts, quotes):
     """Revalue inventory, and only backfill still-held recorded unpriced drops."""
@@ -566,10 +582,14 @@ def merge_observation(provider, previous, payload, observed):
                 if key not in quotes:
                     quotes[key] = {"gems": BOSS_GEM_AVERAGES[name], "at": NEW_RARE_QUOTE_DATE if name in NEW_RARE_NAMES else BOSS_QUOTE_DATE}
             account["bossItemIdsSeen"] = known_boss
+        explicit_quote_ids = {row["itemId"] for row in payload.get("rareMarketQuotes", [])}
         for item in inventory:
             price, key = item["averageGemPrice"], item["itemId"]
-            if price is not None and (key not in quotes or observed.isoformat() >= quotes[key]["at"]):
-                quotes[key] = {**quotes.get(key, {}), "gems":price, "at":observed.isoformat()}
+            # Do not let an inventory fallback undo an explicit market quote
+            # received in the same sync (or produce a spurious price change).
+            if key not in explicit_quote_ids and price is not None and (key not in quotes or observed.isoformat() >= quotes[key]["at"]):
+                old_quote = quotes.get(key, {})
+                quotes[key] = quote_with_price_change(old_quote, {**old_quote, "gems":price, "at":observed.isoformat()})
         if payload.get("rareItemsPartial") is True:
             allowed = OUTLAND_IDS | set(account.get("bossItemIdsSeen", {}))
             touched = {row["itemId"] for row in payload["rareItems"]}
@@ -609,5 +629,6 @@ def overlay_pokeidle_income(history, tracker, current_month):
                        "projectTotal": round(row["projectTotal"] + delta, 6),
                        "total": round(row["total"] + delta, 6)}
     return {**history, "months": [rows[k] for k in sorted(rows)]}
+
 
 
