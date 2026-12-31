@@ -2027,7 +2027,15 @@ def pair_reward_tracker(provider: str, user: User = Depends(current_user), db: S
 
 @router.get("/reward-tracker/{provider}")
 def read_reward_tracker(provider: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return setting(db, user.id, reward_tracker_key(provider)) or {}
+    snapshot = setting(db, user.id, reward_tracker_key(provider)) or {}
+    if provider == "pokeidle":
+        from ..pokeidle_public_market import CACHE_KEY
+        scan = setting(db, user.id, CACHE_KEY)
+        if isinstance(scan, dict):
+            # Display-only public quotes are separate from recorded income,
+            # inventory quantities, and authenticated game observations.
+            snapshot = {**snapshot, "publicMarketScan": scan}
+    return snapshot
 
 @router.post("/reward-tracker/{provider}/observe")
 def receive_reward_tracker(provider: str, payload: dict, authorization: str = Header(default=""), db: Session = Depends(get_db)):
@@ -2056,4 +2064,5 @@ def receive_reward_tracker(provider: str, payload: dict, authorization: str = He
     save_setting(db, uid, key, result)
     db.commit()
     return {"accepted": True, "lastSyncedAt": result["lastSyncedAt"]}
+
 
