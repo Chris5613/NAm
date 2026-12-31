@@ -44,7 +44,7 @@ export function rareItemValues(snapshot, accounts) {
   const regular = RARE_ITEMS.map(item => {
     const quote = snapshot?.rareItemQuotes?.[item.id];
     const price = gemAmount(quote?.gems);
-    if (price !== null) return {...item, gems:price, at:quote.at || null};
+    if (price !== null) return {...item, gems:price, at:quote.at || null, source:quote.source};
     let fallback = null;
     for (const account of accounts) {
       const row = account.rareItems?.find(i => i.itemId === item.id);
@@ -62,11 +62,12 @@ export function rareItemValues(snapshot, accounts) {
     // still displays the verified market average before anyone holds it.
     const holdings=accounts.flatMap(account=>(account.rareItems||[]).filter(row=>row.name===item.name).map(row=>({row,at:account.rareItemsSeenAt})));
     const latest=holdings.filter(h=>gemAmount(h.row.averageGemPrice)!==null).sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")))[0];
-    const actualId=latest?.row.itemId||holdings[0]?.row.itemId;
+    const byName=Object.entries(snapshot?.rareItemQuotes||{}).filter(([,q])=>q.name===item.name && gemAmount(q.gems)!==null).sort((a,b)=>String(b[1].at||"").localeCompare(String(a[1].at||"")))[0];
+    const actualId=byName?.[0]||latest?.row.itemId||holdings[0]?.row.itemId;
     const quote=actualId?snapshot?.rareItemQuotes?.[actualId]:null;
     const price=gemAmount(quote?.gems)??gemAmount(latest?.row.averageGemPrice)??item.gems;
     return {...item,id:actualId||item.id,gems:price,at:quote?.at||latest?.at||item.at||"2026-12-30",
-      source:quote||latest?undefined:item.source||`Community market 7-day average, ${item.at||"2026-12-30"}`};
+      source:quote?.source||(quote||latest?undefined:item.source||`Community market 7-day average, ${item.at||"2026-12-30"}`)};
   });
   return [...regular,...named];
 }
@@ -136,11 +137,12 @@ function AccountValues({values, loading}) {
 }
 
 function RareItemValues({quotes}) {
+  const fresh = quotes.filter(q=>q.source==="Game market average" && Date.now()-Date.parse(q.at)<86400000).length;
   return <section className={panel+" min-w-0 p-4 xl:col-start-2 xl:row-start-3"} aria-label="Rare item values">
-    <h2 className="text-lg font-semibold text-white">Rare item values</h2>
+    <div className="flex items-baseline justify-between gap-2"><h2 className="text-lg font-semibold text-white">Rare item values</h2><span className="shrink-0 text-xs text-[#9ca3af]" title="Number of items read from the game within the last 24 hours. Hover each row for its last recorded time.">{fresh}/{quotes.length} current</span></div>
     <table className="mt-1 w-full table-fixed text-[14px] leading-5">
       <thead className="text-[#9ca3af]"><tr className="border-b border-[#292c32]"><th scope="col" className="pb-1 text-left font-medium">Item</th><th scope="col" className="w-14 pb-1 text-right font-medium">Gems</th><th scope="col" className="w-[76px] pb-1 text-right font-medium" title="Converted at $0.009 per gem">USD</th></tr></thead>
-      <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.source || (quote.gems===null?"No recorded market price":quote.at?"Price recorded "+time(quote.at):"Last known market price")}>
+      <tbody className="divide-y divide-[#292c32]">{sortPokeIdleValues(quotes).map(quote=><tr key={quote.id} title={quote.gems===null?"No recorded market price":[quote.source||"Last known market average",quote.at?"Recorded "+time(quote.at):""].filter(Boolean).join(" · ")}>
         <th scope="row" className="break-words py-1 pr-1 text-left font-normal xl:whitespace-nowrap"><ItemLabel name={quote.name}/></th>
         <td className="py-1 text-right tabular-nums">{quote.gems===null?"—":number(quote.gems)}</td>
         <td className="py-1 text-right tabular-nums">{usd(quote.gems)}</td>
