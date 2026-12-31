@@ -2463,7 +2463,7 @@ if (item.type === "rentals") return (
 );
 if (item.type === "minocraft") return <MinocraftCard key={item.key} tracker={minocraftTracker} readError={minocraftReadError} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} todayUsd={displayDailySourceTotals.Minocraft} onDeactivate={() => deactivateProject(item.key)} />;
 if (item.type === "bixberry") return <BixberryCard key={item.key} tracker={bixberryTracker} logo={projectLogos["bixberry-project"] || ""} onLogoChange={value => setProjectLogo("bixberry-project", value)} todayUsd={displayDailySourceTotals["Bixberry"]} onDeactivate={() => deactivateProject(item.key)} />;
-if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} onDeactivate={() => deactivateProject(item.key)} />;
+if (item.type === "acurast") return <AcurastCard key={item.key} balance={acurast?.balanceAcu} balanceUsd={acurast?.balanceUsd} observedAt={acurast?.observedAt} logo={projectLogos[item.key]} onLogoChange={value => setProjectLogo(item.key, value)} onDeactivate={() => deactivateProject(item.key)} />;
 
 if (
   item.type ===
