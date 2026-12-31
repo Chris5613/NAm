@@ -14,6 +14,8 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 
+from .reward_tracker import quote_with_price_change
+
 SOURCE_URL = "https://pokemulti.app/hoje/"
 ROBOTS_URL = "https://pokemulti.app/robots.txt"
 SOURCE_NAME = "PokeMulti public 7-day Gem sales average"
@@ -196,7 +198,7 @@ def retain_last_quotes(previous, scan):
     for name, quote in scan.get("quotes", {}).items():
         older = quotes.get(name)
         if not older or datetime.fromisoformat(quote["at"]) > datetime.fromisoformat(older["at"]):
-            quotes[name] = quote
+            quotes[name] = quote_with_price_change(older, quote)
     result["quotes"] = quotes
     if quotes:
         result["lastSuccessAt"] = max((quote["at"] for quote in quotes.values()), key=datetime.fromisoformat)
@@ -232,3 +234,4 @@ def poll_public_market():
             else:
                 db.add(Setting(user_id=uid, key=CACHE_KEY, value=value))
         db.commit()
+
