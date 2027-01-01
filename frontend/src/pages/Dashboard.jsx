@@ -78,7 +78,15 @@ function pacificDayKey(date) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 function chartDateLabel(dayKey, includeYear = false) {
-  return new Date(dayKey + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...(includeYear ? { year: "numeric" } : {}) });
+  return dayKey ? new Date(dayKey + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...(includeYear ? { year: "numeric" } : {}) }) : "";
+}
+// Choose labels at evenly spaced observation indices rather than letting
+// Recharts drop arbitrary labels near the right edge. Always show both ends.
+export function netWorthTickIndices(count, width) {
+  if (count <= 1) return count === 1 ? [0] : [];
+  const capacity = Math.max(2, Math.floor((width - 44) / 48) + 1);
+  const labels = Math.min(count, capacity);
+  return Array.from({ length: labels }, (_, index) => Math.round(index * (count - 1) / (labels - 1)));
 }
 
 // Personal historical net-worth rows are loaded from the authenticated
@@ -95,6 +103,7 @@ export default function Dashboard() {
     setAssets,
   ] = useState([]);
   const [chartRange, setChartRange] = useState("ALL");
+  const [netChartWidth, setNetChartWidth] = useState(320);
   const [chartYear, setChartYear] = useState("current");
   const [reportingYear, setReportingYear] = useState(() => pacificDayKey(new Date()).slice(0, 4));
   useEffect(() => {
@@ -1001,7 +1010,8 @@ export default function Dashboard() {
   const yearPoints = recorded.filter(p => archiveYear ? p.dayKey.startsWith(archiveYear + "-") : reportingYear < "2027" ? p.dayKey.slice(0,4) <= reportingYear : p.dayKey.startsWith(reportingYear + "-"));
   const combined = yearPoints.filter(p => archiveYear || !cutoffKey || p.dayKey >= cutoffKey);
   // Keep observations evenly spaced and use their Pacific calendar dates.
-  const netChart = combined.map(p => ({ dateKey: p.dayKey, value: p.value }));
+  const netChart = combined.map((p, pointIndex) => ({ pointIndex, dateKey: p.dayKey, value: p.value }));
+  const netChartTicks = netWorthTickIndices(netChart.length, netChartWidth);
   const archiveValue = archiveYear && yearPoints.length ? yearPoints[yearPoints.length - 1].value : null;
   const [cashYear, cashMonthNum] = cashMonth.split("-").map(Number);
   const days = new Date(cashYear, cashMonthNum, 0).getDate();
@@ -1083,17 +1093,17 @@ export default function Dashboard() {
             </div>
             <div className="mt-2 h-[clamp(205px,24vh,245px)] w-full">
               {netChart.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={netChart} margin={{ top: 70, right: 2, bottom: 0, left: 2 }}>
+                <ResponsiveContainer width="100%" height="100%" onResize={width => setNetChartWidth(width)}>
+                  <AreaChart data={netChart} margin={{ top: 70, right: 22, bottom: 0, left: 22 }}>
                     <defs>
                       <linearGradient id="dashboardNetFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="#38a5df" stopOpacity={0.19} />
                         <stop offset="100%" stopColor="#38a5df" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <XAxis dataKey="dateKey" type="category" axisLine={false} tickLine={false} tick={{ fill: "#78828d", fontSize: 10 }} minTickGap={30} dy={8} tickFormatter={dateKey => chartDateLabel(dateKey)} />
+                    <XAxis dataKey="pointIndex" type="category" axisLine={false} tickLine={false} tick={{ fill: "#78828d", fontSize: 10 }} ticks={netChartTicks} interval={0} dy={8} tickFormatter={index => chartDateLabel(netChart[index]?.dateKey)} />
                     <YAxis hide domain={["auto", "auto"]} />
-                    <Tooltip offset={12} formatter={value => formatCurrency(value)} labelFormatter={dateKey => chartDateLabel(dateKey, true)} contentStyle={chartTooltipStyle} />
+                    <Tooltip offset={12} formatter={value => formatCurrency(value)} labelFormatter={index => chartDateLabel(netChart[index]?.dateKey, true)} contentStyle={chartTooltipStyle} />
                     <Area dataKey="value" type="monotone" stroke="#38a5df" fill="url(#dashboardNetFill)" strokeWidth={2.25} dot={netChart.length < 3 ? { r: 2.5, fill: "#38a5df" } : false} activeDot={{ r: 4 }} />
                   </AreaChart>
                 </ResponsiveContainer>
