@@ -1073,8 +1073,8 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <div className="grid items-stretch gap-[13px] lg:grid-cols-[minmax(0,1.75fr)_minmax(300px,1fr)]">
-        <section className={card} aria-label="Net worth">
+      <div className="grid min-w-0 items-stretch gap-[13px] md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1fr)]">
+        <section className={card + " md:col-span-2 xl:col-span-3"} aria-label="Net worth">
           <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
             <h2 className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">Net worth</h2>
             <div className="flex items-center gap-2"><span className="text-[10px] text-muted-foreground">{archiveYear ? "Last recorded value" : "Total portfolio"}</span>
@@ -1091,10 +1091,10 @@ export default function Dashboard() {
                 {todayPositive ? "+" : "−"}{formatCurrency(Math.abs(todayChange))} today
               </span>}
             </div>
-            <div className="mt-2 h-[clamp(205px,24vh,245px)] w-full">
+            <div className="mt-2 h-[clamp(270px,40vh,440px)] w-full">
               {netChart.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%" onResize={width => setNetChartWidth(width)}>
-                  <AreaChart data={netChart} margin={{ top: 70, right: 22, bottom: 0, left: 22 }}>
+                  <AreaChart data={netChart} margin={{ top: 18, right: 22, bottom: 0, left: 22 }}>
                     <defs>
                       <linearGradient id="dashboardNetFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="#38a5df" stopOpacity={0.19} />
@@ -1126,27 +1126,7 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <section className={card} aria-label="Balances">
-          <div className="border-b border-border/40 px-4 py-3">
-            <h2 className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">Balances</h2>
-          </div>
-          <div className="space-y-2 px-4 py-3">
-            {[...allocationCategories].sort((a, b) =>
-              Math.abs(Number(homeBalance(b)) || 0) -
-              Math.abs(Number(homeBalance(a)) || 0)).map(category => (
-              <button key={category} type="button" onClick={() => openCategoryModal(category)}
-                className="block w-full rounded-lg px-1 py-1.5 text-left transition-colors hover:bg-secondary/35"
-                aria-label={`View ${category === "crypto" ? "Crypto Business" : category} details`}>
-                <AllocationBar category={category}
-                  value={homeBalance(category)}
-                  label={category === "crypto" ? "Crypto Business" : undefined}
-                  unverified={!hasVerifiedNetWorth || (category === "crypto" && financialAssets.incomplete)}
-                  maxValue={maxAllocation} />
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className={card} aria-label="Cash flow">
+        <section className={card + " xl:min-h-[320px]"} aria-label="Cash flow">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-4 py-3">
             <h2 className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">Cash flow</h2>
             <input type="month" aria-label="Cash flow month" value={cashMonth} onChange={event => setCashMonth(event.target.value)}
@@ -1159,7 +1139,7 @@ export default function Dashboard() {
               <div className="min-w-0"><p className="text-[11px] text-muted-foreground">Expenses</p><p className="mt-1 text-[clamp(14px,1.5vw,21px)] font-semibold tabular-nums">{formatCurrency(expenseTotal)}</p></div>
               <div className="min-w-0"><p className="text-[11px] text-muted-foreground">Net cash flow</p><p className={`mt-1 text-[clamp(14px,1.5vw,21px)] font-semibold tabular-nums ${netCashFlow >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{formatCurrency(netCashFlow)}</p></div>
             </div>
-            <div className="mt-2 h-[132px] w-full">
+            <div className="mt-2 h-[152px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={cashDays} barGap={1} margin={{ top: 6, right: 0, bottom: 0, left: -10 }}>
                   <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: "#78828d", fontSize: 10 }} minTickGap={18} />
@@ -1177,7 +1157,7 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <section className={card} aria-label="Net worth change breakdown">
+        <section className={card + " xl:min-h-[320px]"} aria-label="Net worth change breakdown">
           <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
             <h2 className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">Net worth change</h2>
             <span className="text-[10px] text-muted-foreground">Today</span>
@@ -1198,6 +1178,27 @@ export default function Dashboard() {
                 {!hasDailyChange && <p className="pt-1 text-[10px] text-muted-foreground">No category changes recorded today.</p>}
               </div>
             )}
+          </div>
+        </section>
+
+        <section className={card + " md:col-span-2 xl:col-span-1 xl:min-h-[320px]"} aria-label="Balances">
+          <div className="border-b border-border/40 px-4 py-3">
+            <h2 className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">Balances</h2>
+          </div>
+          <div className="space-y-2 px-4 py-3">
+            {[...allocationCategories].sort((a, b) =>
+              Math.abs(Number(homeBalance(b)) || 0) -
+              Math.abs(Number(homeBalance(a)) || 0)).map(category => (
+              <button key={category} type="button" onClick={() => openCategoryModal(category)}
+                className="block w-full rounded-lg px-1 py-1.5 text-left transition-colors hover:bg-secondary/35"
+                aria-label={`View ${category === "crypto" ? "Crypto Business" : category} details`}>
+                <AllocationBar category={category}
+                  value={homeBalance(category)}
+                  label={category === "crypto" ? "Crypto Business" : undefined}
+                  unverified={!hasVerifiedNetWorth || (category === "crypto" && financialAssets.incomplete)}
+                  maxValue={maxAllocation} />
+              </button>
+            ))}
           </div>
         </section>
       </div>
