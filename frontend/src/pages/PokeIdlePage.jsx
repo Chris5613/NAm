@@ -97,7 +97,7 @@ export function accountRareValues(accounts, quotes) {
   const namedPrices = new Map(quotes.filter(quote=>NAMED_RARE_ITEMS.some(item=>item.name===quote.name)).map(quote=>[quote.name,quote.gems]));
   return accounts.map(account => {
     if (!account.rareItemsSeenAt || !Array.isArray(account.rareItems))
-      return {username:account.username, gems:null, unpriced:0, unscanned:true};
+      return {username:account.username, pcName:account.pcName, gems:null, unpriced:0, unscanned:true};
     let gems = 0, known = 0, unpriced = 0;
     for (const item of account.rareItems) {
       if ((!prices.has(item.itemId) && !namedPrices.has(item.name)) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
@@ -105,7 +105,7 @@ export function accountRareValues(accounts, quotes) {
       if (price == null) unpriced += item.quantity;
       else { gems += item.quantity * price; known += item.quantity; }
     }
-    return {username:account.username, gems:known || !unpriced ? gems : null, unpriced, unscanned:false};
+    return {username:account.username, pcName:account.pcName, gems:known || !unpriced ? gems : null, unpriced, unscanned:false};
   });
 }
 
@@ -121,7 +121,8 @@ export function sortPokeIdleValues(values) {
 export function groupAccountRareValues(values) {
   const groups = new Map();
   for (const account of values) {
-    const name = /^cloud/i.test(account.username) ? "Cloud" : /^poki/i.test(account.username) ? "Poki" : account.username;
+    const pc = String(account.pcName || "").trim().toLowerCase();
+    const name = ["ny pc", "ny"].includes(pc) ? "NY" : /^cloud/i.test(account.username) ? "Cloud" : /^poki/i.test(account.username) ? "Poki" : account.username;
     const key = name.toLowerCase();
     const group = groups.get(key) || {username:name, gems:null, unpriced:0, unscanned:0, accountCount:0};
     if (account.gems !== null) group.gems = (group.gems ?? 0) + account.gems;
