@@ -1594,19 +1594,15 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     ...historicalChartIncome.filter(month => month.monthKey !== datedMonth.month.monthKey),
     datedMonth.month,
   ] : historicalChartIncome;
-  // Keep active trackers visible even before a dated reward arrives.
-  // A wallet balance or a successful sync alone is not daily earnings.
+  // An active Minocraft tracker must stay visible even while no dated
+  // mining credit has arrived. The wallet balance alone is not earnings.
   const minocraftActive = activeProgramCards.some(item => item.type === "minocraft");
-  const unetworkActive = activeProgramCards.some(item => item.type === "unetwork");
   const todayBreakdown = Object.entries({ Kryptex: null,
-    ...(minocraftActive ? { Minocraft: null } : {}),
-    ...(unetworkActive ? { Unetwork: null } : {}), ...displayDailySourceTotals })
+    ...(minocraftActive ? { Minocraft: null } : {}), ...displayDailySourceTotals })
     .filter(([name, amount]) => name !== "Honeygain" && name !== "Stocks" &&
-      (name === "Kryptex" || (name === "Minocraft" && minocraftActive) ||
-        (name === "Unetwork" && unetworkActive) || Number(amount) !== 0))
+      (name === "Kryptex" || (name === "Minocraft" && minocraftActive) || Number(amount) !== 0))
     .map(([name, amount]) => ({ name, amount: amount == null ? null : Number(amount) || 0,
-      ...(name === "Minocraft" && amount == null ? {statusLabel: minocraftTracker?.balanceSyncedAt ? "Awaiting earnings" : "Awaiting sync"} : {}),
-      ...(name === "Unetwork" && amount == null ? {statusLabel: unetworkTracker?.lastSyncedAt ? "Awaiting daily reward" : "Awaiting sync"} : {}) }))
+      ...(name === "Minocraft" && amount == null ? {statusLabel: minocraftTracker?.balanceSyncedAt ? "Awaiting earnings" : "Awaiting sync"} : {}) }))
     .sort((a, b) => b.amount - a.amount);
   const visibleEarningsTotal = todayProjectsDisplayTotal(backendEarnings, todayKey);
   const todayEarningsLabel = visibleEarningsTotal == null ? "—" : formatCurrency(visibleEarningsTotal);
