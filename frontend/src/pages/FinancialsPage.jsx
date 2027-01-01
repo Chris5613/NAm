@@ -771,9 +771,9 @@ export default function FinancialsPage() {
                       {balanceDisplayName(row,accountLabels)}
                     </button>
                   )}{row.unverifiedOpening ? <span className="ml-2 text-xs text-amber-300">(opening unknown)</span> : null}</td>
-                <td className="py-2.5 text-right tabular-nums">{money(row.start)}</td>
-                <td className={`py-2.5 text-right tabular-nums ${row.start !== null && row.end !== null && row.end < row.start ? "text-rose-400" : "text-emerald-400"}`}>{row.start === null || row.end === null ? (row.journalChange != null ? signed(row.journalChange) : "$0.00") : signed(rounded(row.end-row.start))}</td>
-                <td className="py-2.5 text-right font-semibold tabular-nums">{row.id === "project:neb" && row.end == null ? "—" : money(row.end)}</td>
+                <td className="py-2.5 text-right tabular-nums">{row.start == null ? "—" : money(row.start)}</td>
+                <td className={`py-2.5 text-right tabular-nums ${row.start !== null && row.end !== null && row.end < row.start ? "text-rose-400" : "text-emerald-400"}`}>{row.start == null || row.end == null ? (row.journalChange != null ? signed(row.journalChange) : "—") : signed(rounded(row.end-row.start))}</td>
+                <td className="py-2.5 text-right font-semibold tabular-nums">{row.end == null ? "—" : money(row.end)}</td>
                 </tr>
               </Fragment>)}
               {balanceDropPreview?.section === section.id && balanceDropPreview.beforeRowId === null && draggingBalance && (

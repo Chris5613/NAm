@@ -439,12 +439,21 @@ def archive_month_end_assets(records, month, backup, bitcoin_usd, devices, phone
     items = [dict(row) for row in array(record.get("items")) if isinstance(row, dict)]
     by_name = {asset_key(row.get("name")): row for row in items}
     exclusions = {asset_key(name) for name in array(record.get("excluded"))}
+    # A paused/retired income source can still hold an asset. Preserve recorded
+    # closing balances for previously tracked accounts; never introduce a new
+    # inactive account solely because it appears in a provider backup.
+    previously_tracked = set(by_name) | {
+        asset_key(row.get("name")) for row in array(prior.get("items"))
+        if isinstance(row, dict)
+    }
     observations = {}
     for row in backup["projects"]:
-        if not isinstance(row, dict) or row.get("inactive"):
+        if not isinstance(row, dict):
             continue
         name = str(row.get("name") or "").strip()
         key = asset_key(name)
+        if row.get("inactive") and key not in previously_tracked:
+            continue
         amount = maybe_number(row.get("balanceUsd"))
         if key and key not in ("lulo", "grass", "ratex", "rentals") and amount is not None and amount >= 0:
             # Duplicate aliases must never be summed as separate assets.

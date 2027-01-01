@@ -253,7 +253,8 @@ class FinancialBalanceRowsTests(unittest.TestCase):
             ]},
         }
         backup = {"date": "2027-01-31", "projects": [
-            {"name": "Salad", "balanceUsd": 35, "stale": True},
+            {"name": "Salad", "balanceUsd": 35, "stale": True, "inactive": True},
+            {"name": "Never Tracked", "balanceUsd": 99, "inactive": True},
             {"name": "Bixberry", "balanceUsd": 12},
             {"name": "Lulo", "balanceUsd": 1500, "inactive": True},
             {"name": "Rentals", "balanceUsd": 25},
@@ -268,6 +269,7 @@ class FinancialBalanceRowsTests(unittest.TestCase):
         self.assertEqual(values["project:btc"]["end"], 1100)
         self.assertEqual(values["project:lulo"]["end"], 0)
         self.assertNotIn("project:rentals", values)
+        self.assertNotIn("project:nevertracked", values)
         self.assertEqual(values["device:gpu"]["end"], 1917.5)
         self.assertEqual(archived["2027-01"]["revenueSnapshot"], 50)
         self.assertEqual(archive_month_end_assets(archived, "2027-01", backup, 999, [], [], []), archived)
