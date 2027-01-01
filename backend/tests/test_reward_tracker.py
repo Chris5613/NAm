@@ -72,11 +72,16 @@ def test_multi_account_inventory_ledger_isolation_and_dedup():
 
 def test_multi_account_migration_and_limit():
     r = merge_observation("pokeidle",{},{"gems":0},NOW)
-    for i in range(8):
-        r = merge_observation("pokeidle",r,{"username":f"Player{i}","gems":i},NOW+timedelta(minutes=i+1))
-    assert r["accountCount"] == 8 and r["gems"] == 28
-    with pytest.raises(ValueError):
-        merge_observation("pokeidle",r,{"username":"Ninth","gems":1},NOW+timedelta(minutes=9))
+    for i in range(12):
+        r = merge_observation("pokeidle",r,{"username":f"Player{i}","gems":i,"pcName":f"PC {i // 4 + 1}"},NOW+timedelta(minutes=i+1))
+    assert r["accountCount"] == 12 and r["gems"] == 66
+    assert len(r["accounts"]) == 12
+    assert r["accounts"]["player11"]["pcName"] == "PC 3"
+    with pytest.raises(ValueError, match="Twelve PokeIdle accounts"):
+        merge_observation("pokeidle",r,{"username":"Thirteenth","gems":1},NOW+timedelta(minutes=13))
+    r = merge_observation("pokeidle",r,{"username":"PLAYER11","gems":20},NOW+timedelta(minutes=14))
+    assert r["accountCount"] == 12 and r["gems"] == 75
+    assert r["accounts"]["player11"]["pcName"] == "PC 3"
     prior = merge_observation("pokeidle",{},{"gems":1},NOW)
     with pytest.raises(ValueError):
         merge_observation("pokeidle",prior,{"username":"Player","gems":1},NOW+timedelta(minutes=1))

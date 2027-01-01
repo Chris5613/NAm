@@ -633,8 +633,8 @@ def merge_observation(provider, previous, payload, observed, *, valuation_at=Non
         # legacy snapshot can be replaced without assigning it to the wrong user.
         if previous.get("gems") or previous.get("walletRows") or previous.get("marketRows") or previous.get("lifetimeEarnedUsd"):
             raise ValueError("Legacy account has unassigned history; contact NAm before enabling multiple accounts")
-    if identity not in accounts and len(accounts) >= 8:
-        raise ValueError("Eight PokeIdle accounts already tracked")
+    if identity not in accounts and len(accounts) >= 12:
+        raise ValueError("Twelve PokeIdle accounts already tracked")
     quotes = _known_rare_quotes(accounts, previous.get("rareItemQuotes"))
     if "rareMarketQuotes" in payload:
         _merge_market_quotes(quotes, accounts, payload["rareMarketQuotes"], observed)
