@@ -2,6 +2,7 @@
 import unittest
 from backend.financial_balance_rows import (
     financial_balance_rows, with_journal_equipment, archive_month_end_assets,
+    repair_archived_project_openings,
 )
 
 
@@ -76,6 +77,46 @@ class FinancialBalanceRowsTests(unittest.TestCase):
                                       {"honeygain": 2.14}, [], "2026-11")
         honeygain = next(row for row in rows if row["id"] == "project:honeygain")
         self.assertEqual(honeygain["start"], 2)
+
+    def test_new_future_projects_start_zero_but_existing_unknowns_do_not(self):
+        records = {"2026-12": {"items": [
+            {"name": "Existing", "end": None},
+            {"name": "Old", "end": 4},
+        ]}, "2027-01": {"items": [
+            {"name": "New Explicit", "start": 7},
+        ]}}
+        rows = financial_balance_rows("2027-01", records, {
+            "existing": 3, "old": 6, "newprovider": 8, "newexplicit": 10,
+        }, [], "2027-01")
+        values = {r["id"]: r["start"] for r in rows}
+        self.assertEqual(values["project:newprovider"], 0)
+        self.assertEqual(values["project:old"], 4)
+        self.assertEqual(values["project:newexplicit"], 7)
+        self.assertIsNone(values["project:existing"])
+        self.assertIsNone(next(r["start"] for r in financial_balance_rows(
+            "2027-02", records, {"old": 12}, [], "2027-02")
+            if r["id"] == "project:old"))
+
+    def test_repair_archived_opening_only_changes_new_project(self):
+        records = {"2026-11": {"items": [{"name": "Existing", "end": None}]},
+                   "2026-12": {"locked": True,
+                   "assetArchiveBasis": "owner-accepted-dated-balances-and-book-equipment",
+                   "items": [{"name": "PokeIdle", "start": None, "end": 4},
+                             {"name": "Existing", "start": None, "end": 9}],
+                   "archivedAssetRows": [
+                       {"id": "project:pokeidle", "name": "PokeIdle",
+                        "category": "digital", "start": None, "end": 4},
+                       {"id": "project:existing", "name": "Existing",
+                        "category": "digital", "start": None, "end": 9},
+                   ]}}
+        repaired = repair_archived_project_openings(records, "2026-12")
+        self.assertEqual(repaired["2026-12"]["items"][0]["start"], 0)
+        self.assertEqual(repaired["2026-12"]["archivedAssetRows"][0]["start"], 0)
+        self.assertEqual(repaired["2026-12"]["archivedAssetRows"][0]["end"], 4)
+        self.assertIsNone(repaired["2026-12"]["archivedAssetRows"][1]["start"])
+        self.assertEqual(repaired["2026-11"], records["2026-11"])
+        self.assertIsNone(records["2026-12"]["items"][0]["start"])
+        self.assertEqual(repair_archived_project_openings(repaired, "2026-12"), repaired)
 
     def test_rate_x_is_excluded_from_current_balance_sheet_even_if_live_zero(self):
         records = {"2026-11": {"items": [{"name": "Rate X", "end": 600},

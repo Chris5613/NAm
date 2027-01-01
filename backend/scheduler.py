@@ -19,7 +19,7 @@ from .provider_monthly_income import monthly_provider_income
 from .monthly_snapshot_guard import guard_monthly_snapshots
 from .monthly_snapshot_rollover import lock_finished_months
 from .monthly_changes_seal import seal_completed_business_months
-from .financial_balance_rows import archive_month_end_assets
+from .financial_balance_rows import archive_month_end_assets, repair_archived_project_openings
 from .financial_core import maybe_number
 from .legacy_income_reconciliation import confirmed_november_sources
 from .private_accounting import private_accounting_profile
@@ -324,7 +324,10 @@ def seal_monthly_business_periods() -> int:
                 except ValueError:
                     continue
                 saved = revised.get(period) or {}
-                if isinstance(saved.get("archivedAssetRows"), list) or (isinstance(closes, dict) and isinstance(closes.get(period), dict) and isinstance(closes[period].get("rows"), list)):
+                if isinstance(closes, dict) and isinstance(closes.get(period), dict) and isinstance(closes[period].get("rows"), list):
+                    continue
+                if isinstance(saved.get("archivedAssetRows"), list):
+                    revised = repair_archived_project_openings(revised, period)
                     continue
                 last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
                 backup = setting_value(db, user_id, PROJECT_SNAPSHOT_PREFIX + last.isoformat())

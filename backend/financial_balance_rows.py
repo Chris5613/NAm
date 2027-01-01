@@ -49,6 +49,65 @@ def shift_month(month, delta):
     return f"{n // 12:04d}-{n % 12 + 1:02d}"
 
 
+PROJECT_FIRST_MONTH = {
+    "bixberry": "2026-11", "honeygain": "2026-11",
+    "neb": "2026-12", "acurast": "2026-12",
+    "pokeidle": "2026-12", "minocraft": "2026-12",
+}
+
+
+def new_project_opening(records, month, key):
+    """Zero only on a project's first tracked month; never bridge a history gap."""
+    known = PROJECT_FIRST_MONTH.get(key)
+    if known:
+        return month == known
+    if month < "2026-12":
+        return False
+    history = [rec for period, rec in records.items()
+               if isinstance(period, str) and re.fullmatch(r"\d{4}-\d{2}", period)
+               and period < month and isinstance(rec, dict)
+               and (isinstance(rec.get("items"), list) or
+                    isinstance(rec.get("archivedAssetRows"), list))]
+    if not history:
+        return False
+    return not any(asset_key(row.get("name")) == key
+                   for rec in history
+                   for field in ("items", "archivedAssetRows")
+                   for row in array(rec.get(field)) if isinstance(row, dict))
+
+
+def repair_archived_project_openings(records, month):
+    """Owner-authorized inception correction of estimated asset archives.
+
+    Do not change explicit openings, prior balances, closing values, or
+    certified statement closes. The scheduler checks certified closes first.
+    """
+    record = object_value(records.get(month))
+    if (month < "2026-12" or
+            record.get("assetArchiveBasis") != "owner-accepted-dated-balances-and-book-equipment"
+            or not isinstance(record.get("archivedAssetRows"), list)):
+        return records
+    result = deepcopy(records)
+    entry = result[month]
+    items = {asset_key(row.get("name")): row for row in array(entry.get("items"))
+             if isinstance(row, dict)}
+    for row in entry["archivedAssetRows"]:
+        if (not isinstance(row, dict) or not str(row.get("id") or "").startswith("project:")
+                or row.get("category") not in ("digital", "defi", "cash")
+                or maybe_number(row.get("start")) is not None
+                or maybe_number(row.get("end")) is None):
+            continue
+        key = asset_key(row.get("name"))
+        item = items.get(key)
+        if (item is not None and maybe_number(item.get("start")) is not None):
+            continue
+        if new_project_opening(records, month, key):
+            row["start"] = 0.0
+            if item is not None:
+                item["start"] = 0.0
+    return result
+
+
 def financial_balance_rows(month, records, live, devices, current_month):
     """Server-side asset list prior to cash/AP ledger application."""
     records, live = object_value(records), object_value(live)
@@ -74,10 +133,6 @@ def financial_balance_rows(month, records, live, devices, current_month):
         key = asset_key(name)
         if key and key not in candidates:
             candidates[key] = name
-    first_month = {
-        "bixberry": "2026-11", "honeygain": "2026-11",
-        "neb": "2026-12", "acurast": "2026-12",
-    }
     for key, name in candidates.items():
         # Retired Grass, Rate X, and Rentals are not current Financials Balance Sheet assets.
         # Preserve previously locked historical months and the project feed;
@@ -91,15 +146,17 @@ def financial_balance_rows(month, records, live, devices, current_month):
         start = maybe_number(row.get("start"))
         if start is None and not current.get("locked"):
             start = maybe_number(old.get("end"))
-        # Confirmed zero openings apply to the first tracked month only.
-        if (start is None and month == first_month.get(key)
-                and not current.get("locked") and (key in ("neb", "acurast") or not old)):
-            start = 0.0
         end = (maybe_number(live.get(key)) if month == current_month and
                maybe_number(live.get(key)) is not None else
                maybe_number(row.get("end")))
         if key == "neb" and key in live and month == current_month:
             end = maybe_number(row.get("end") if current.get("locked") else live[key])
+        # A newly tracked project begins with zero, not an unknown balance.
+        # Existing providers with missing prior evidence remain unknown.
+        if (start is None and not current.get("locked") and end is not None
+                and category(name) in ("digital", "defi", "cash")
+                and new_project_opening(records, month, key)):
+            start = 0.0
         val = {
             "id": "project:" + key, "name": name, "category": category(name),
             "start": start, "end": end, "source": "monthly-changes",
@@ -489,8 +546,10 @@ def archive_month_end_assets(records, month, backup, bitcoin_usd, devices, phone
         key = asset_key(row.get("name"))
         if maybe_number(row.get("start")) is None:
             opening = maybe_number(previous.get(key, {}).get("end"))
-            if opening is None and month == "2026-11" and key in ("bixberry", "honeygain"):
-                opening = 0
+            if (opening is None and maybe_number(row.get("end")) is not None
+                    and category(row.get("name")) in ("digital", "defi", "cash")
+                    and new_project_opening(result, month, key)):
+                opening = 0.0
             if opening is not None:
                 row["start"] = opening
     # Run the same acquisition, depreciation and disposal projection used
