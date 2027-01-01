@@ -269,10 +269,13 @@ function usePokeIdleHighlights(feed, acknowledged, user) {
   return highlights;
 }
 
-function AccountCard({account, highlights}) {
+function AccountCard({account, highlights, value}) {
   const items = account.rareItems || [];
   return <article className={panel + " min-w-0 p-3.5"}>
-    <h3 className="break-words text-[15px] font-semibold text-white">{account.username}</h3>
+    <div className="flex items-baseline justify-between gap-2">
+      <h3 className="min-w-0 break-words text-[15px] font-semibold text-white">{account.username}</h3>
+      <span className={"shrink-0 whitespace-nowrap text-[15px] font-semibold tabular-nums "+(value?.gems == null ? "text-[#9ca3af]" : "text-emerald-400")} title={value?.unscanned ? "Backpack not scanned" : value?.unpriced ? `Known rare item value; ${number(value.unpriced)} unpriced items excluded` : "Estimated rare item value at $0.009 per Gem"} aria-label={"Estimated rare item value: "+usd(value?.gems)+(value?.unpriced?" (unpriced items excluded)":"")}>{usd(value?.gems)}{value?.gems != null && value.unpriced > 0 ? "*" : ""}</span>
+    </div>
     <div className="mt-3 space-y-1.5">
       {!account.rareItemsSeenAt ? <p className="text-[13px] text-amber-400">Backpack not scanned</p> : !items.length ? <p className="text-[13px] text-[#9ca3af]">No rare items</p> : items.map(item=>{
         const gold = highlights.some(drop => drop.username.toLowerCase() === account.username.toLowerCase() && drop.itemId === item.itemId);
@@ -357,6 +360,7 @@ export default function PokeIdlePage() {
   const groups=useMemo(()=>groupPokeIdleAccounts(accounts),[accounts]);
   const quotes=useMemo(()=>rareItemValues(snapshot,accounts),[snapshot,accounts]);
   const accountValues=useMemo(()=>accountRareValues(groups.flatMap(group=>group.accounts),quotes),[groups,quotes]);
+  const valueByAccount=useMemo(()=>new Map(accountValues.map(value=>[value.username.toLowerCase(),value])),[accountValues]);
   const highlights=usePokeIdleHighlights(feed,acknowledged,user);
   const highlightedKeys=useMemo(()=>new Set(highlights.map(drop=>drop.key)),[highlights]);
   const markRead=()=>acknowledge(unread);
@@ -371,7 +375,7 @@ export default function PokeIdlePage() {
         {loading ? <p className="text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1">Loading accounts…</p> : !groups.length ? <div className={panel+" p-5 text-sm text-[#9ca3af] xl:col-start-1 xl:row-start-1"}>Pair the PokeIdle extension and sync an account to get started.</div> : groups.map((group,index)=><section key={group.key} style={{"--pc-row":String(index+1)}} className={panel+" min-w-0 p-3.5 sm:p-[18px] xl:col-start-1 xl:[grid-row:var(--pc-row)]"}>
           <header className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Monitor size={21} className="text-[#80a8f9]"/><h2 className="text-lg font-semibold text-white">{group.name}</h2><span className="rounded-full bg-white/[.06] px-2 py-1 text-[13px] text-[#9ca3af]">{group.accounts.length} accounts</span></div></header>
           {group.key==="unassigned" && <p className="mb-3 text-xs text-amber-300">Set a PC group name in the extension and sync to assign these accounts.</p>}
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">{group.accounts.map(account=><AccountCard key={account.username.toLowerCase()} account={account} highlights={highlights}/>)}</div>
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">{group.accounts.map(account=><AccountCard key={account.username.toLowerCase()} account={account} highlights={highlights} value={valueByAccount.get(account.username.toLowerCase())}/>)}</div>
         </section>)}
       </section>
       <aside className="min-w-0 flex flex-col gap-3.5 xl:contents">
