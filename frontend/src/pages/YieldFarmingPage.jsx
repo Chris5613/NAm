@@ -1,3 +1,4 @@
+import { earningsWeekStart, shiftEarningsDay, shiftEarningsMonth, earningsPeriodLabel, historicalEarningsWeek } from "@/lib/earningsChartPeriods";
 import { usePokeIdleSnapshot } from "@/lib/pokeIdleNotifications";
 import { pokeIdleCardSnapshot } from "@/lib/pokeIdleValues";
 import { honeygainCardBalance } from "@/lib/honeygainCardBalance";
@@ -37,7 +38,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Area, AreaChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { CircleDollarSign, X, ChevronRight } from "lucide-react";
+import { CircleDollarSign, X, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   readObject,
   saveObject,
@@ -1309,7 +1310,29 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [earningsChartRange, setEarningsChartRange] = useState("monthly");
-  const [earningsChartYear, setEarningsChartYear] = useState(() => String(getCurrentYear()));
+  const [chartMonthSelection, setChartMonthSelection] = useState(null);
+  const [chartWeekSelection, setChartWeekSelection] = useState(null);
+  const [chartYearSelection, setChartYearSelection] = useState(null);
+  const currentChartMonth = todayKey.slice(0, 7);
+  const currentChartWeek = earningsWeekStart(todayKey);
+  const currentChartYear = todayKey.slice(0, 4);
+  const earningsChartMonth = chartMonthSelection || currentChartMonth;
+  const earningsChartWeek = chartWeekSelection || currentChartWeek;
+  const earningsChartYear = chartYearSelection || currentChartYear;
+  const historicalMonthKey = earningsChartRange === "monthly" && earningsChartMonth !== currentChartMonth
+    ? earningsChartMonth : earningsChartRange === "weekly" && earningsChartWeek !== currentChartWeek
+      ? earningsChartWeek.slice(0, 7) : null;
+  const weekEndMonth = shiftEarningsDay(earningsChartWeek, 6).slice(0, 7);
+  const additionalMonthKey = earningsChartRange === "weekly" && historicalMonthKey && weekEndMonth !== historicalMonthKey
+    ? weekEndMonth : null;
+  const { data: historicalPrimary, error: historicalPrimaryError } = useBackendEarningsDashboard(
+    historicalMonthKey === currentChartMonth ? null : historicalMonthKey, true);
+  const { data: historicalSecondary, error: historicalSecondaryError } = useBackendEarningsDashboard(
+    additionalMonthKey === currentChartMonth ? null : additionalMonthKey, true);
+  const primaryChartSnapshot = historicalMonthKey === currentChartMonth ? backendEarnings : historicalPrimary;
+  const secondaryChartSnapshot = additionalMonthKey === currentChartMonth ? backendEarnings : historicalSecondary;
+  const historicalChartReady = !historicalMonthKey || Boolean(primaryChartSnapshot && (!additionalMonthKey || secondaryChartSnapshot));
+  const historicalChartError = historicalPrimaryError || historicalSecondaryError;
   const [selectedEarningsPoint, setSelectedEarningsPoint] = useState(null);
   useEffect(() => {
     if (!selectedEarningsPoint) return;
@@ -1564,9 +1587,11 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     delete sources.Rentals;
     return { ...day, sources, value: Math.max(0, day.value - 12.31) };
   };
-  const monthlyChartData = datedMonth.days.map(hideDec4Rentals);
+  const chartDatedMonth = earningsChartMonth === currentChartMonth ? datedMonth :
+    buildDatedMonthDisplay(primaryChartSnapshot, todayKey, earningsChartMonth);
+  const monthlyChartData = chartDatedMonth.days.map(hideDec4Rentals);
   const monthlyPointCount = monthlyChartData.filter(day => !day.future && Number.isFinite(day.value)).length;
-  const monthlyEarningsLabel = datedMonth.month ? formatCurrency(datedMonth.month.total) : "—";
+  const monthlyEarningsLabel = chartDatedMonth.month ? formatCurrency(chartDatedMonth.month.total) : "—";
   // Completed months may lack Honeygain in the booked provider history.
   // Use observed daily growth as a display-only floor, never add it on top
   // of an existing monthly total that may already include those same days.
@@ -1622,7 +1647,7 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   // Weekly display uses the same project-only sources and observed Honeygain
   // growth as Daily Earnings and the dated monthly display. Replace rather
   // than add any ledger Honeygain amount to avoid double counting.
-  const weeklyDisplayDays = (backendEarnings?.weekDays || []).map(day => {
+  const liveWeeklyDisplayDays = (backendEarnings?.weekDays || []).map(day => {
     if (day.future || day.key > todayKey) return day;
     const raw = day.key === todayKey && hasServerToday
       ? displayDailySourceTotals : (day.sources || {});
@@ -1636,6 +1661,12 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
     return { ...day, sources,
       value: values.length ? values.reduce((sum, amount) => sum + amount, 0) : null };
   });
+  const weeklyDisplayDays = earningsChartWeek === currentChartWeek ? liveWeeklyDisplayDays :
+    historicalChartReady && earningsChartRange === "weekly"
+      ? historicalEarningsWeek(earningsChartWeek, todayKey, [
+        ...buildDatedMonthDisplay(primaryChartSnapshot, todayKey, historicalMonthKey).days,
+        ...(additionalMonthKey ? buildDatedMonthDisplay(secondaryChartSnapshot, todayKey, additionalMonthKey).days : []),
+      ]) : [];
   const weekDays = weeklyDisplayDays.map(hideDec4Rentals);
   const weekEarnings = weeklyDisplayDays.some(day => !day.future && Number.isFinite(day.value))
     ? weeklyDisplayDays.reduce((sum, day) => sum +
@@ -1682,11 +1713,36 @@ export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
   const availableEarningsYears = [...new Set([
     "2025",
     todayKey.slice(0, 4),
-    ...annualUndated.map(row => String(row.year)).filter(year => /^\d{4}$/.test(year)),
+    ...[...annualUndated, ...annualReconciliations].map(row => String(row.year)).filter(year => /^\d{4}$/.test(year)),
     ...chartProjectIncome
       .map(month => String(month?.monthKey || "").slice(0, 4))
       .filter(year => /^\d{4}$/.test(year)),
-  ])].sort((a, b) => b.localeCompare(a));
+  ])].filter(year => year <= currentChartYear).sort((a, b) => b.localeCompare(a));
+  const earliestChartMonth = [currentChartMonth, ...chartProjectIncome.map(row => row.monthKey)
+    .filter(key => /^\d{4}-\d{2}$/.test(key))].sort()[0];
+  const earliestChartWeek = earningsWeekStart(earliestChartMonth + "-01");
+  const chartPeriodKey = earningsChartRange === "monthly" ? earningsChartMonth :
+    earningsChartRange === "weekly" ? earningsChartWeek : earningsChartYear;
+  const chartPeriodCurrent = earningsChartRange === "monthly" ? earningsChartMonth === currentChartMonth :
+    earningsChartRange === "weekly" ? earningsChartWeek === currentChartWeek : earningsChartYear === currentChartYear;
+  const yearIndex = availableEarningsYears.indexOf(earningsChartYear);
+  const canGoPrevious = earningsChartRange === "monthly" ? earningsChartMonth > earliestChartMonth :
+    earningsChartRange === "weekly" ? earningsChartWeek > earliestChartWeek : yearIndex >= 0 && yearIndex < availableEarningsYears.length - 1;
+  const canGoNext = earningsChartRange === "monthly" ? earningsChartMonth < currentChartMonth :
+    earningsChartRange === "weekly" ? earningsChartWeek < currentChartWeek : yearIndex > 0;
+  const navigateChartPeriod = direction => {
+    setSelectedEarningsPoint(null);
+    if (earningsChartRange === "monthly") {
+      const value = shiftEarningsMonth(earningsChartMonth, direction);
+      setChartMonthSelection(value === currentChartMonth ? null : value);
+    } else if (earningsChartRange === "weekly") {
+      const value = shiftEarningsDay(earningsChartWeek, direction * 7);
+      setChartWeekSelection(value === currentChartWeek ? null : value);
+    } else if (earningsChartRange === "yearly") {
+      const value = availableEarningsYears[yearIndex - direction];
+      if (value) setChartYearSelection(value === currentChartYear ? null : value);
+    }
+  };
   const undatedAnnualTotal = year => {
     const datedNames = new Set(chartProjectIncome
       .filter(month => String(month.monthKey).startsWith(year + "-"))
@@ -2175,18 +2231,17 @@ const summary =
             </Dialog>
           </div>
         )}
-        <span className="text-[11px] text-muted-foreground">{weekDays[0]?.date || "—"} – {weekDays[6]?.date || "—"} · Pacific Time</span>
+        <span className="text-[11px] text-muted-foreground">{liveWeeklyDisplayDays[0]?.date || "—"} – {liveWeeklyDisplayDays[6]?.date || "—"} · Pacific Time</span>
         </div>
       </header>
       <div className="grid items-stretch gap-2.5 lg:min-h-[clamp(350px,calc(100dvh-465px),640px)] lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)]">
         <section className="flex min-w-0 flex-col rounded-2xl border border-[#242b33] bg-[#0d1014] p-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-[14px] font-semibold">{earningsChartRange === "monthly"
-                ? "Dated Earnings This Month"
-                : `Earnings ${earningsChartRange === "weekly" ? "This Week"
-                  : earningsChartRange === "allYears" ? "All Years"
-                  : earningsChartYear === todayKey.slice(0, 4) ? "This Year" : earningsChartYear}`}</h2>
+              <h2 className="text-[14px] font-semibold">{earningsChartRange === "allYears" ? "Earnings All Years" :
+                earningsChartRange === "monthly" ? (chartPeriodCurrent ? "Dated Earnings This Month" : "Dated Monthly Earnings") :
+                earningsChartRange === "weekly" ? (chartPeriodCurrent ? "Earnings This Week" : "Weekly Earnings") :
+                chartPeriodCurrent ? "Earnings This Year" : "Yearly Earnings"}</h2>
               <div className="mt-1 text-[22px] font-semibold tabular-nums text-emerald-400"
                 title={earningsChartRange !== "monthly" && backendEarnings?.fullyVerified === false
                   ? "Includes legacy receipts awaiting provider reconciliation" : undefined}>
@@ -2196,7 +2251,7 @@ const summary =
                   : thisYearEarned == null ? "—" : formatCurrency(thisYearEarned)}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="flex rounded-lg border border-[#303842] bg-[#13181e] p-0.5" aria-label="Earnings chart period">
                 {["monthly", "weekly", "yearly", "allYears"].map(period => (
                   <button
@@ -2210,29 +2265,30 @@ const summary =
                   </button>
                 ))}
               </div>
-              {earningsChartRange === "yearly" && (
-                <select
-                  aria-label="Earnings chart year"
-                  value={earningsChartYear}
-                  onChange={event => {
-                    setEarningsChartYear(event.target.value);
-                    setSelectedEarningsPoint(null);
-                  }}
-                  className="rounded-lg border border-[#303842] bg-[#13181e] px-2 py-1 text-[10px] font-medium text-white outline-none"
-                >
-                  {availableEarningsYears.map(year => (
-                    <option key={year} value={year}>{year}</option>
-                  ))}
-                </select>
+              {earningsChartRange !== "allYears" && (
+                <div className="flex shrink-0 items-center rounded-lg border border-[#303842] bg-[#13181e]" aria-label="Chart date selector">
+                  <button type="button" aria-label="Previous period" disabled={!canGoPrevious} onClick={() => navigateChartPeriod(-1)}
+                    className="rounded-l-lg p-1.5 text-muted-foreground hover:text-white disabled:cursor-not-allowed disabled:opacity-30"><ChevronLeft className="h-3.5 w-3.5"/></button>
+                  <span aria-live="polite" className="whitespace-nowrap px-1 text-[10px] font-medium tabular-nums text-white">{earningsPeriodLabel(earningsChartRange, chartPeriodKey)}</span>
+                  <button type="button" aria-label="Next period" disabled={!canGoNext} onClick={() => navigateChartPeriod(1)}
+                    className="rounded-r-lg p-1.5 text-muted-foreground hover:text-white disabled:cursor-not-allowed disabled:opacity-30"><ChevronRight className="h-3.5 w-3.5"/></button>
+                </div>
               )}
-              <div className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] text-emerald-400">
-                <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                {earningsChartRange === "yearly" && earningsChartYear !== todayKey.slice(0, 4) ? "Historical" : earningsChartRange === "allYears" ? "History" : "Live"}
+              <div className={`rounded-full border px-2 py-1 text-[10px] ${chartPeriodCurrent && earningsChartRange !== "allYears" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400" : "border-[#303842] bg-[#13181e] text-muted-foreground"}`}>
+                {chartPeriodCurrent && earningsChartRange !== "allYears" && <span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
+                {earningsChartRange === "allYears" ? "History" : chartPeriodCurrent ? "Live" : "Historical"}
               </div>
             </div>
           </div>
           <div className="mt-2 h-[265px] w-full min-h-0 lg:h-auto lg:min-h-[280px] lg:flex-1">
-            {(earningsChartRange === "yearly" || earningsChartRange === "allYears") && !yearlyHistoryReady ? (
+            {!historicalChartReady ? (
+              <div role="status" className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                {historicalChartError ? "Could not load recorded earnings; reconnecting…" : "Loading recorded earnings…"}
+              </div>
+            ) : !chartPeriodCurrent && (earningsChartRange === "monthly" || earningsChartRange === "weekly") &&
+                !(earningsChartRange === "monthly" ? monthlyChartData : weekDays).some(day => !day.future && Number.isFinite(day.value)) ? (
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">No dated earnings recorded for this period.</div>
+            ) : (earningsChartRange === "yearly" || earningsChartRange === "allYears") && !yearlyHistoryReady ? (
               <div role="status" className="flex h-full items-center justify-center text-sm text-muted-foreground">
                 {backendEarningsError ? "Reconnecting to recorded earnings…" : "Loading recorded yearly earnings…"}
               </div>

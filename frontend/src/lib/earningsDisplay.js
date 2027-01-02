@@ -240,8 +240,7 @@ export function honeygainObservedDailyUsd(snapshot, dayKey) {
   return adjustment + Math.max(0, (Number(last) - Number(first)) / 1000);
 }
 
-export function buildDatedMonthDisplay(snapshot, todayKey) {
-  const monthKey = todayKey.slice(0, 7);
+export function buildDatedMonthDisplay(snapshot, todayKey, monthKey = todayKey.slice(0, 7)) {
   const sources = {};
   if (snapshot?.month !== monthKey) return { days: [], sources, month: null };
 
