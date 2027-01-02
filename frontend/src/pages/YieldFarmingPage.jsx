@@ -1,3 +1,5 @@
+import { usePokeIdleSnapshot } from "@/lib/pokeIdleNotifications";
+import { pokeIdleCardSnapshot } from "@/lib/pokeIdleValues";
 import { honeygainCardBalance } from "@/lib/honeygainCardBalance";
 import RabidMiningCard from "@/components/RabidMiningCard";
 import { nebBalanceUsd, useRabidMining } from "@/hooks/useRabidMining";
@@ -274,6 +276,8 @@ function RentalsProjectCard({ todayUsd, monthUsd, rentalEarnings, logo, onLogoCh
 }
 
 export default function YieldFarmingPage({ onMonthlyEarningsChange } = {}) {
+  const { snapshot: livePokeIdle } = usePokeIdleSnapshot();
+  const fullPokeIdle = useMemo(() => pokeIdleCardSnapshot(livePokeIdle), [livePokeIdle]);
   const [
     manualPositions,
     setManualPositions,
@@ -2577,7 +2581,7 @@ if (
                       }
       onManualEarningsChange={updateManualProjectBalance}
       honeygainSnapshot={honeygainLive}
-      rewardSnapshot={backendEarnings?.projectObservations?.[String(project.platform).toLowerCase()] || null}
+      rewardSnapshot={String(project.platform).toLowerCase() === "pokeidle" ? fullPokeIdle : backendEarnings?.projectObservations?.[String(project.platform).toLowerCase()] || null}
                       logo={
                         projectLogos[
                           project.id
