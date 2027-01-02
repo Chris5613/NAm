@@ -363,3 +363,26 @@ test("Grass current stage totals and distinct epochs survive live validation and
   data.projectObservations.grass.stageNetworkPoints = 99999;
   expect(validateBackendEarningsSnapshot(data,"2026-11","2026-11-14").projectObservations.grass.stageNetworkPoints).toBeUndefined();
 });
+
+
+test("PokeIdle includes all 12 inventories in live and cached totals", () => {
+  const data = backend(), storage = store(), stamp = "2026-11-14T15:42:00Z";
+  const accounts = Object.fromEntries(Array.from({length:12}, (_, i) => [
+    "account" + i, {username:"Account " + i, lastSyncedAt:stamp, gems:0, balanceUsd:0,
+      rareItemsSeenAt:stamp, rareItems:[{itemId:"i70000", name:"Boss Token", quantity:i+1, averageGemPrice:8}],
+      walletRows:{secret:"excluded"}}
+  ]));
+  data.projectObservations = {pokeidle:{lastSyncedAt:stamp,gems:0,balanceUsd:0,accounts}};
+  const live = validateBackendEarningsSnapshot(data,"2026-11","2026-11-14");
+  writeBackendEarningsCache(7,"2026-11",data,storage);
+  const cached = readBackendEarningsCache(7,"2026-11","2026-11-14",storage).data;
+  for (const snapshot of [live,cached]) {
+    const rows = snapshot.projectObservations.pokeidle.accounts;
+    expect(rows.length).toBe(12);
+    expect(rows[11].username).toBe("Account 11");
+    expect(rows[11].walletRows).toBeUndefined();
+    const gems = rows.flatMap(a => a.rareItems).reduce((sum,i)=>sum+i.quantity*i.averageGemPrice,0);
+    expect(gems).toBe(624);
+    expect(snapshot.todayTotalUsd).toBe(data.todayTotalUsd);
+  }
+});

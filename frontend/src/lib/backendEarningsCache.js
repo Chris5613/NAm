@@ -263,7 +263,9 @@ export function validateBackendEarningsSnapshot(data, month, todayKey) {
     : null;
   const accountValues = Array.isArray(pokeidle?.accounts) ? pokeidle.accounts :
     pokeidle?.accounts && typeof pokeidle.accounts === "object" ? Object.values(pokeidle.accounts) : [];
-  const pokeidleAccounts = accountValues.slice(0, 8)
+  // Every synced account contributes to the displayed inventory value.
+  // Keep restricting each account to the safe display fields below.
+  const pokeidleAccounts = accountValues
     .filter(a => a && typeof a.username === "string" && a.username.trim() &&
       validStamp(a.lastSyncedAt) && nonnegative(a.gems) !== null && Number.isInteger(a.gems) &&
       nonnegative(a.balanceUsd) !== null)
