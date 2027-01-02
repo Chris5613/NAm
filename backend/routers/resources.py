@@ -435,7 +435,7 @@ async def persist_home_trends(
 
     db.scalar(select(User).where(User.id == user.id).with_for_update())
     keys = ("daily_category_baseline_pst", "daily_net_worth_baseline_pst",
-            "monthly_net_worth_history_v2")
+            "monthly_net_worth_history_v2", "daily_net_worth_history_v1")
     for key in keys:
         lock_setting_key(db, user.id, key)
     existing = db.scalars(select(Setting).where(
@@ -453,6 +453,8 @@ async def persist_home_trends(
             if "daily_category_baseline_pst" in by_key else None,
             by_key["monthly_net_worth_history_v2"].value
             if "monthly_net_worth_history_v2" in by_key else None,
+            by_key["daily_net_worth_history_v1"].value
+            if "daily_net_worth_history_v1" in by_key else None,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

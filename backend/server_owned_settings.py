@@ -41,6 +41,7 @@ SERVER_OWNED_SETTING_KEYS = frozenset({
     "grass_tracker_observation_v2",
     "pokeidle_tracker_observation_v1",
     "power_telemetry_v1",
+    "daily_net_worth_history_v1",
 })
 
 SERVER_OWNED_SETTING_PREFIXES = (

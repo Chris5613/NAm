@@ -51,6 +51,18 @@ class NetWorthTrendsTests(unittest.TestCase):
         self.assertIs(stored["daily_net_worth_baseline_pst"], base)
         self.assertEqual(len(result["monthlyHistory"]), 1)
 
+    def test_daily_archive_preserves_prior_dates_updates_today_and_leaves_gaps(self):
+        past = [{"dateKey": "2026-11-12", "value": 21000},
+                {"dateKey": self.DAY, "value": 20000}]
+        original = copy.deepcopy(past)
+        view, stored = networth_trends(
+            self.VALUE, self.CATEGORIES, self.DAY, daily_history_saved=past)
+        self.assertEqual(view["dailyHistory"], [
+            {"dateKey": "2026-11-12", "value": 21000},
+            {"dateKey": self.DAY, "value": self.VALUE}])
+        self.assertEqual(stored["daily_net_worth_history_v1"], view["dailyHistory"])
+        self.assertEqual(past, original)
+
     def test_unverified_total_or_category_cannot_write_any_history(self):
         for total, categories in (
             (float("nan"), self.CATEGORIES),

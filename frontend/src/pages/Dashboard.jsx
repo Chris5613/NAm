@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 
 import { subscribe } from "@/lib/serverStore";
+import { netWorthPeriodStart, shiftNetWorthPeriod, netWorthPeriodLabel, filterNetWorthPeriod } from "@/lib/netWorthChartPeriods";
 import { shouldRefreshHomeNetWorth } from "@/lib/netWorthRefreshKeys";
 
 import {
@@ -47,6 +48,7 @@ import {
   WalletCards,
   Box,
   CreditCard,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   Search,
@@ -102,9 +104,9 @@ export default function Dashboard() {
     assets,
     setAssets,
   ] = useState([]);
-  const [chartRange, setChartRange] = useState("ALL");
+  const [chartRange, setChartRange] = useState("YTD");
   const [netChartWidth, setNetChartWidth] = useState(320);
-  const [chartYear, setChartYear] = useState("current");
+  const [chartSelections, setChartSelections] = useState({});
   const [reportingYear, setReportingYear] = useState(() => pacificDayKey(new Date()).slice(0, 4));
   useEffect(() => {
     const checkYear = () => setReportingYear(pacificDayKey(new Date()).slice(0, 4));
@@ -112,7 +114,7 @@ export default function Dashboard() {
     window.addEventListener("focus", checkYear);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", checkYear); };
   }, []);
-  useEffect(() => { setChartRange("ALL"); }, [reportingYear]);
+  useEffect(() => { setChartRange("YTD"); setChartSelections({}); }, [reportingYear]);
   const [financialAssets, setFinancialAssets] = useState({ value: null, incomplete: true, count: 0 });
   const [cashMonth, setCashMonth] = useState(() => new Date().toISOString().slice(0,7));
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -182,6 +184,7 @@ export default function Dashboard() {
     setHistory,
   ] = useState([]);
 
+  const [dailyNetWorthHistory, setDailyNetWorthHistory] = useState([]);
   const [
     liveHistory,
     setLiveHistory,
@@ -401,6 +404,7 @@ export default function Dashboard() {
             setDailyNetWorthChange(trends.dailyChange);
             setDailyCategoryChanges(trends.categoryChanges);
             setHistory(trends.monthlyHistory);
+            if (Array.isArray(trends.dailyHistory)) setDailyNetWorthHistory(trends.dailyHistory);
           }
 
           setLastUpdated(
@@ -957,8 +961,7 @@ export default function Dashboard() {
   const now = new Date();
   const todayKey = pacificDayKey(now);
   const currentMonthKey = todayKey.slice(0, 7);
-  const rangeDays = { "1W": 7, "1M": 30, "3M": 90 };
-  const cutoffKey = chartRange === "YTD" ? `${reportingYear}-01-01` : rangeDays[chartRange] ? pacificDayKey(new Date(now.getTime() - rangeDays[chartRange] * 86400000)) : null;
+
   // Private profile monthly values are user-confirmed history.
   // Ignore duplicate snapshots for those months rather than replacing them.
   // Outside that known history, preserve genuine numeric zeros and discard
@@ -1005,14 +1008,39 @@ export default function Dashboard() {
     .filter(p => !isUnverifiedMay9Zero(p))
     .sort((a,b) => a.dayKey.localeCompare(b.dayKey) || a.date-b.date);
   // Do not clear the stored history. Only the default display period rolls over.
-  const availableYears = [...new Set(recorded.map(p => p.dayKey.slice(0, 4)).filter(year => year <= reportingYear))].sort().reverse();
-  const archiveYear = chartYear !== "current" ? chartYear : null;
-  const yearPoints = recorded.filter(p => archiveYear ? p.dayKey.startsWith(archiveYear + "-") : reportingYear < "2027" ? p.dayKey.slice(0,4) <= reportingYear : p.dayKey.startsWith(reportingYear + "-"));
-  const combined = yearPoints.filter(p => archiveYear || !cutoffKey || p.dayKey >= cutoffKey);
+  // Daily periods use only actual dated valuations. A legacy month-only
+  // value is not evidence of a valuation on the first day of that month.
+  const exactByDay = new Map();
+  const verifiedDaily = dailyNetWorthHistory.map(p => toHistoryPoint(p.dateKey, p.value)).filter(Boolean);
+  for (const point of [...livePoints, ...importedPoints, ...verifiedDaily, ...(currentPoint ? [currentPoint] : [])]) {
+    if (!isUnverifiedMay9Zero(point) && point.dayKey <= todayKey) exactByDay.set(point.dayKey, point);
+  }
+  const exactPoints = [...exactByDay.values()].sort((a,b) => a.dayKey.localeCompare(b.dayKey));
+  const currentPeriod = netWorthPeriodStart(chartRange, todayKey);
+  const selectedPeriod = chartSelections[chartRange] || currentPeriod;
+  const earliestDay = [...recorded, ...exactPoints].map(point => point.dayKey).filter(key => key <= todayKey).sort()[0] || todayKey;
+  const earliestPeriod = netWorthPeriodStart(chartRange, earliestDay);
+  const historicalPeriod = chartRange !== "ALL" && selectedPeriod !== currentPeriod;
+  const canGoPrevious = chartRange !== "ALL" && selectedPeriod > earliestPeriod;
+  const canGoNext = chartRange !== "ALL" && selectedPeriod < currentPeriod;
+  const navigateNetWorth = direction => {
+    const next = shiftNetWorthPeriod(chartRange, selectedPeriod, direction);
+    setChartSelections(prior => ({ ...prior, [chartRange]: next === currentPeriod ? null : next }));
+  };
+  let combined = filterNetWorthPeriod(chartRange === "1W" || chartRange === "1M" ? exactPoints : recorded, chartRange, selectedPeriod, todayKey);
+  // A monthly view can show a recorded monthly valuation if it has no daily
+  // observations. Label it as a month, not as a fabricated exact date.
+  if (chartRange === "1M" && !combined.length) {
+    combined = filterNetWorthPeriod(monthPoints, chartRange, selectedPeriod, todayKey).map(point => ({...point, monthOnly:true}));
+  }
   // Keep observations evenly spaced and use their Pacific calendar dates.
-  const netChart = combined.map((p, pointIndex) => ({ pointIndex, dateKey: p.dayKey, value: p.value }));
+  const netChart = combined.map((p, pointIndex) => ({ pointIndex, dateKey: p.dayKey, value: p.value, monthOnly: p.monthOnly }));
   const netChartTicks = netWorthTickIndices(netChart.length, netChartWidth);
-  const archiveValue = archiveYear && yearPoints.length ? yearPoints[yearPoints.length - 1].value : null;
+  const archiveValue = historicalPeriod && combined.length ? combined[combined.length - 1].value : null;
+  const netWorthPointLabel = (index, includeYear = false) => {
+    const point = netChart[index];
+    return point?.monthOnly ? netWorthPeriodLabel("1M", point.dateKey.slice(0,7) + "-01") : chartDateLabel(point?.dateKey, includeYear);
+  };
   const [cashYear, cashMonthNum] = cashMonth.split("-").map(Number);
   const days = new Date(cashYear, cashMonthNum, 0).getDate();
   const cashDays = Array.from({length:days}, (_,i) => ({day:String(i+1),income:0,expenses:0}));
@@ -1077,17 +1105,19 @@ export default function Dashboard() {
         <section className={card + " md:col-span-2 xl:col-span-3"} aria-label="Net worth">
           <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
             <h2 className="text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">Net worth</h2>
-            <div className="flex items-center gap-2"><span className="text-[10px] text-muted-foreground">{archiveYear ? "Last recorded value" : "Total portfolio"}</span>
-              <select aria-label="Net worth chart year" value={chartYear} onChange={e => { setChartYear(e.target.value); setChartRange("ALL"); }} className="rounded-md border border-border/60 bg-background px-2 py-1 text-[11px] text-foreground">
-                <option value="current">{reportingYear < "2027" ? `Through ${reportingYear}` : `${reportingYear} (current)`}</option>
-                {availableYears.filter(year => year < reportingYear || reportingYear < "2027").map(year => <option key={year} value={year}>{year}</option>)}
-              </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] text-muted-foreground">{historicalPeriod ? "Last recorded value" : "Total portfolio"}</span>
+              {chartRange !== "ALL" && <div className="flex items-center rounded-md border border-border/60 bg-background" aria-label="Net worth chart date selector">
+                <button type="button" aria-label="Previous period" disabled={!canGoPrevious} onClick={() => navigateNetWorth(-1)} className="rounded-l-md p-1.5 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"><ChevronLeft className="h-3.5 w-3.5"/></button>
+                <span aria-live="polite" className="whitespace-nowrap px-1 text-[11px] font-medium tabular-nums">{netWorthPeriodLabel(chartRange, selectedPeriod)}</span>
+                <button type="button" aria-label="Next period" disabled={!canGoNext} onClick={() => navigateNetWorth(1)} className="rounded-r-md p-1.5 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"><ChevronRight className="h-3.5 w-3.5"/></button>
+              </div>}
             </div>
           </div>
           <div className="px-4 pt-3">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-              <p className="text-[clamp(24px,2.2vw,30px)] font-semibold leading-none tracking-tight tabular-nums">{archiveYear ? (archiveValue !== null ? formatCurrency(archiveValue) : "Unavailable") : hasVerifiedNetWorth ? formatCurrency(totalNetWorth) : "Unavailable"}</p>
-              {!archiveYear && hasVerifiedNetWorth && dailyNetWorthChange && <span className={`text-xs font-medium tabular-nums ${todayPositive ? "text-emerald-400" : "text-rose-400"}`}>
+              <p className="text-[clamp(24px,2.2vw,30px)] font-semibold leading-none tracking-tight tabular-nums">{historicalPeriod ? (archiveValue !== null ? formatCurrency(archiveValue) : "Unavailable") : hasVerifiedNetWorth ? formatCurrency(totalNetWorth) : "Unavailable"}</p>
+              {!historicalPeriod && hasVerifiedNetWorth && dailyNetWorthChange && <span className={`text-xs font-medium tabular-nums ${todayPositive ? "text-emerald-400" : "text-rose-400"}`}>
                 {todayPositive ? "+" : "−"}{formatCurrency(Math.abs(todayChange))} today
               </span>}
             </div>
@@ -1101,9 +1131,9 @@ export default function Dashboard() {
                         <stop offset="100%" stopColor="#38a5df" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <XAxis dataKey="pointIndex" type="category" axisLine={false} tickLine={false} tick={{ fill: "#78828d", fontSize: 10 }} ticks={netChartTicks} interval={0} dy={8} tickFormatter={index => chartDateLabel(netChart[index]?.dateKey)} />
+                    <XAxis dataKey="pointIndex" type="category" axisLine={false} tickLine={false} tick={{ fill: "#78828d", fontSize: 10 }} ticks={netChartTicks} interval={0} dy={8} tickFormatter={index => netWorthPointLabel(index)} />
                     <YAxis hide domain={["auto", "auto"]} />
-                    <Tooltip offset={12} formatter={value => formatCurrency(value)} labelFormatter={index => chartDateLabel(netChart[index]?.dateKey, true)} contentStyle={chartTooltipStyle} />
+                    <Tooltip offset={12} formatter={value => formatCurrency(value)} labelFormatter={index => netWorthPointLabel(index, true)} contentStyle={chartTooltipStyle} />
                     <Area dataKey="value" type="monotone" stroke="#38a5df" fill="url(#dashboardNetFill)" strokeWidth={2.25} dot={netChart.length < 3 ? { r: 2.5, fill: "#38a5df" } : false} activeDot={{ r: 4 }} />
                   </AreaChart>
                 </ResponsiveContainer>
@@ -1114,12 +1144,12 @@ export default function Dashboard() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 px-4 py-2.5">
             <span className="text-[11px] text-muted-foreground">{netChart.length < 3 ? `${netChart.length} recorded ${netChart.length === 1 ? "value" : "values"} in this range` : "Net worth history · recorded values spaced evenly"}</span>
-            {!archiveYear && <div className="flex items-center gap-0.5 rounded-lg bg-background/70 p-0.5" aria-label="Net worth time range">
+            {<div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5" aria-label="Net worth time range">
               {["1W", "1M", "3M", "YTD", "ALL"].map(range => (
                 <button key={range} type="button" onClick={() => setChartRange(range)}
                   aria-pressed={chartRange === range}
                   className={`min-w-9 rounded-md px-2.5 py-1.5 text-[10px] font-medium transition-colors ${chartRange === range ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"}`}>
-                  {range}
+                  {{ "1W":"Weekly", "1M":"Monthly", "3M":"Quarterly", YTD:"Yearly", ALL:"All Years" }[range]}
                 </button>
               ))}
             </div>}

@@ -23,7 +23,7 @@ def finite(raw):
 
 def networth_trends(
     value, breakdown, today, daily_saved=None, categories_saved=None,
-    months_saved=None,
+    months_saved=None, daily_history_saved=None,
 ):
     """Return (view, updated_settings) without mutating inputs.
 
@@ -117,6 +117,24 @@ def networth_trends(
             "live": True,
         })
     history.sort(key=lambda row: row["monthKey"])
+    # A separate exact-date archive holds the latest verified valuation of
+    # each day when Home is refreshed. Never create observations for gaps.
+    daily_history = {}
+    for row in daily_history_saved if isinstance(daily_history_saved, list) else []:
+        if not isinstance(row, dict):
+            continue
+        key = row.get("dateKey")
+        saved_amount = finite(row.get("value"))
+        if not isinstance(key, str) or key >= today or saved_amount is None:
+            continue
+        try:
+            if datetime.strptime(key, "%Y-%m-%d").strftime("%Y-%m-%d") != key:
+                continue
+        except ValueError:
+            continue
+        daily_history.setdefault(key, saved_amount)
+    daily_history[today] = amount
+    daily_rows = [{"dateKey": key, "value": daily_history[key]} for key in sorted(daily_history)]
     view = {
         "sourceOfCalculation": "backend-networth-trends-v1",
         "dateKey": today,
@@ -128,9 +146,11 @@ def networth_trends(
         },
         "categoryChanges": category_change,
         "monthlyHistory": history,
+        "dailyHistory": daily_rows,
     }
     return view, {
         "daily_net_worth_baseline_pst": daily_record,
         "daily_category_baseline_pst": category_record,
         "monthly_net_worth_history_v2": history,
+        "daily_net_worth_history_v1": daily_rows,
     }
